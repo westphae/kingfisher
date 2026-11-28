@@ -54,6 +54,12 @@ Defaults are AFMS Rev K where the supplement states a number:
 - Climb 2700 RPM (2650 is the noise-abatement set), wide-open throttle,
   full rich about 35 gph, hottest CHT under 380°F. 410°F is the review's
   fail below the 460°F redline. Climb IAS 115–120 KIAS when IAS is usable.
+- Level-off: 1–2 minutes level at climb power and full rich before the
+  lean. The hold is counted from the level-off, taken as 100 ft below the
+  altitude flown level (`level_off_lead_ft`), to the last full-rich sample
+  before the pull; the climb before it is not counted. 340 and 341
+  (11/27/26) hold 56 s this way, where the old count from the climb gave
+  204 and 228 s. Without an altitude the old count is the fallback.
 - Mag check at 1700 RPM, drop at most 150 RPM, the two sides within 50 RPM.
 - Cruise wide open at 2500 RPM / 15.5–17.5 gph or 2300 RPM / 14.0–16.0 gph,
   never below 2300. Lean of peak at least 60°F, ideally 50–100. The red box

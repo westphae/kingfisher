@@ -348,6 +348,25 @@ class ReviewTests(unittest.TestCase):
         flat = _trace([(200, {"rpm": 2300, "map": 29.6, "ff": 14.0, "tit": 1460.0, "gs": 150, "alt": 6000})])
         self.assertIsNone(derive_reference(flat, 2300))
 
+    def test_level_off_hold_counts_from_the_level_off(self):
+        # Climb at 1,000 fpm for 4 min, 60 s level at climb power and full
+        # rich, then the pull. The climb is not part of the hold.
+        climb_n = 120
+        climb_alt = np.linspace(1000, 5000, climb_n)
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4.0, gs=5, alt=1000, ias=0),
+            _seg(30, rpm=2700, map=29.6, ff=35.0, tit=1280, gs=60, alt=1000, ias=80, oil_t=160),
+            (climb_n, {"rpm": 2700, "map": 29.6, "ff": 35.0, "tit": 1280, "gs": 110, "alt": climb_alt, "ias": 118}),
+            _seg(60, rpm=2700, map=29.6, ff=35.0, tit=1280, gs=140, alt=5000, ias=140),
+            _seg(8, rpm=2500, map=29.5, ff=16.0, tit=1450, gs=150, alt=5000, ias=150),
+            _seg(600, rpm=2500, map=29.5, ff=16.0, tit=1460, gs=155, alt=5000, ias=155),
+        ])
+        review = review_trace(tr, Limits())
+        hold = review["metrics"]["level_off_s"][0]
+        self.assertGreaterEqual(hold, 56)
+        self.assertLessEqual(hold, 70)
+        self.assertEqual(_status(review, "level_off"), "pass")
+
     def test_raw_jpi_without_ias_skips_the_speed_check(self):
         tr = _textbook()
         tr.ias_kt = None

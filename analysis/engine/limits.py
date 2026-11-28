@@ -136,6 +136,9 @@ class Limits:
     # --- level-off / leaning: AFMS LOP procedure ---
     level_off_min_s: float = 60.0
     level_off_max_s: float = 150.0  # 1–2 minutes; allow a little slack
+    # The level-off starts this far below the altitude flown level (10% of
+    # a 1,000 fpm climb). The hold is counted from there to the lean.
+    level_off_lead_ft: float = 100.0
     lean_min_s: float = 3.0
     lean_max_s: float = 8.0  # AFMS 4–6 seconds; slack for a 2 s sample
     cruise_rpm_floor: float = 2300.0

@@ -712,7 +712,7 @@ def _level(tr, lim, spans, checks, events, metrics) -> None:
     rate_bits = []
     for n, seg in enumerate(segs, 1):
         hold = _rich_hold_s(tr, lim, seg)
-        hold_bits.append(f"segment {n}: {hold:.0f}s at 2700 / full rich")
+        hold_bits.append(f"segment {n}: {hold:.0f}s level at full rich before the lean")
         if hold < lim.level_off_min_s - 15:
             hold_status = "fail" if hold < 20 else "caution"
             _ev(events, tr, seg.i0, hold_status, "level_off", f"Full-rich level-off held {hold:.0f}s", ["rpm", "fuel_flow_gph", "map_inhg"])
@@ -735,7 +735,7 @@ def _level(tr, lim, spans, checks, events, metrics) -> None:
         "Level-off before leaning",
         hold_status,
         "; ".join(hold_bits),
-        f"{lim.level_off_min_s:.0f}–{lim.level_off_max_s:.0f} s at WOT, 2700 RPM, full rich",
+        f"{lim.level_off_min_s:.0f}–{lim.level_off_max_s:.0f} s from level-off to the lean, WOT and full rich",
     )
     _add(
         checks,
@@ -750,7 +750,18 @@ def _level(tr, lim, spans, checks, events, metrics) -> None:
 
 
 def _rich_hold_s(tr, lim, seg: Span) -> float:
-    """Seconds of 2700 RPM and full-rich fuel flow at the end of the climb, before the pull."""
+    """Seconds at full rich and climb power from the level-off to the mixture pull.
+
+    The level-off starts when the airplane comes within ``level_off_lead_ft``
+    of the altitude it levels at (the usual 10%-of-VS lead at 1,000 fpm).
+    The climb before that is not part of the hold: counting it scored 204 and
+    228 s on flights 340 and 341 (11/27/26), where the level-off to the pull
+    was about 60 s. Without an altitude the old count (climb power and full
+    rich over the lookback) is the fallback.
+    """
+    held = _level_to_pull_s(tr, lim, seg)
+    if held is not None:
+        return held
     i = seg.i0
     # Walk back into the climb as well. The painted level-off may start at the pull.
     # Stop at the previous capture: that climb belongs to another engine run.
@@ -764,6 +775,41 @@ def _rich_hold_s(tr, lim, seg: Span) -> float:
     mp = tr.map_inhg[sl]
     good = (rpm >= lim.climb_rpm_lo) & (ff >= lim.climb_ff_lo_gph) & (mp >= lim.climb_map_min)
     return float(np.sum(good)) * tr.dt_s
+
+
+def _level_to_pull_s(tr, lim, seg: Span) -> float | None:
+    if tr.alt_ft is None:
+        return None
+    ff = rolling_median_blocked(tr.ff, 3, tr.segment)
+    i1 = min(tr.n - 1, seg.i1 + int(30 / max(tr.dt_s, 0.5)))
+    while i1 > seg.i0 and not _same_capture(tr, seg.i0, i1):
+        i1 -= 1
+    # The pull: the last full-rich sample before fuel flow falls to cruise.
+    pull = None
+    for i in range(seg.i0, i1):
+        if np.isfinite(ff[i]) and ff[i] >= 28.0:
+            pull = i
+        elif pull is not None and np.isfinite(ff[i]) and ff[i] <= 20.0:
+            break
+    if pull is None:
+        return None
+    alt = rolling_median_blocked(tr.alt_ft, 3, tr.segment)
+    back = int(20 / max(tr.dt_s, 0.5))
+    near = alt[max(0, pull - back) : pull + 1]
+    if not np.isfinite(near).any():
+        return None
+    level_alt = float(np.nanmedian(near))
+    k = pull
+    while (
+        k > 0
+        and _same_capture(tr, pull, k - 1)
+        and tr.t[pull] - tr.t[k - 1] <= lim.level_off_lookback_s + 30
+        and (not np.isfinite(alt[k - 1]) or alt[k - 1] >= level_alt - lim.level_off_lead_ft)
+        and np.isfinite(ff[k - 1])
+        and ff[k - 1] >= 24.0
+    ):
+        k -= 1
+    return float(tr.t[pull] - tr.t[k])
 
 
 def _lean_slew_s(tr, seg: Span) -> float | None:
