@@ -191,6 +191,44 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(_status(review, "mag_check"), "fail")
         self.assertIn("fell", _check(review, "mag_check")["detail"])
 
+    def test_short_mag_check_at_1600(self):
+        # Flight 340 (11/27/26) at 2 s per sample: idle, runup to ~1610,
+        # one low sample per mag with two both-mags samples between, a prop
+        # cycle, then idle. EGT is still climbing from idle.
+        rpm = np.array(
+            [975, 970, 980, 985, 1314, 1642, 1616, 1610, 1563, 1601, 1609, 1555, 1605, 1612, 1602,
+             1380, 1382, 1404, 1419, 1434, 1446, 1464, 1518, 1409, 1252, 1250, 1250, 1250], dtype=float)
+        n = rpm.size
+        egt = np.tile(np.linspace(1050, 1320, n)[:, None], (1, 6))
+        egt[8, :] += 35.0
+        egt[11, :] += 25.0
+        tr = _trace([
+            (n, {"rpm": rpm, "map": 15.5, "ff": 5.3, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(30, rpm=1100, map=13, ff=3, gs=5, alt=300, ias=0),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertAlmostEqual(mag.baseline_rpm, 1607.0, delta=5)
+        self.assertEqual([round(d.drop_rpm) for d in mag.drops], [44, 52])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+    def test_runup_before_takeoff_is_not_cruise(self):
+        from analysis.engine.phases import label_phases
+
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0),
+            # Clock slop: GPS already says rolling fast while RPM is at runup.
+            _seg(20, rpm=1440, map=14, ff=5.7, gs=60, alt=300, ias=0),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=80, alt=600, ias=80),
+            _seg(300, rpm=2500, map=29.5, ff=16, tit=1460, gs=150, alt=4000, ias=150),
+        ])
+        labels = list(label_phases(tr, Limits()))
+        first_to = labels.index("takeoff")
+        self.assertNotIn("cruise", labels[:first_to])
+        self.assertNotIn("climb", labels[:first_to])
+
     def test_boost_steps_and_vapor(self):
         n = 40
         ff = np.full(n, 16.0)

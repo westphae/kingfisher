@@ -84,6 +84,7 @@ def _label_one(tr: Trace, lim: Limits) -> np.ndarray:
     if vs is None:
         _descent_without_altitude(labels, tr, lim, airborne)
     _overlay_takeoff(labels, tr, lim, alt, dep_field, airborne)
+    _ground_before_takeoff(labels, tr)
     _overlay_level_off(labels, tr, lim, vs)
     _overlay_landing(labels, tr, lim, alt, arr_field, airborne)
     _overlay_mag(labels, tr, lim)
@@ -242,6 +243,26 @@ def _overlay_takeoff(labels, tr, lim, alt, dep_field, airborne) -> None:
             labels[j] = "takeoff"
             j += 1
         i = max(j, i + 1)
+
+
+_AIR = {"climb", "cruise", "descent", "level_off"}
+
+
+def _ground_before_takeoff(labels, tr) -> None:
+    """Runup power just before the first takeoff is not flight.
+
+    A few seconds of clock slop between the EDM and the GPS can make the
+    roll look airborne while RPM is still at runup (flight 341, 11/27/26,
+    showed 0.3 min of "cruise" at 1,440 RPM before takeoff). Airborne labels
+    directly before the first takeoff, below takeoff RPM, become taxi.
+    """
+    first = np.flatnonzero(labels == "takeoff")
+    if not first.size:
+        return
+    i = int(first[0]) - 1
+    while i >= 0 and labels[i] in _AIR and (not np.isfinite(tr.rpm[i]) or tr.rpm[i] < 2300.0):
+        labels[i] = "taxi"
+        i -= 1
 
 
 def _overlay_level_off(labels, tr, lim, vs) -> None:

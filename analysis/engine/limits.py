@@ -65,7 +65,8 @@ class Limits:
     taxi_rpm_hi: float = 1700.0
     taxi_lean_ff_gph: float = 6.0
 
-    # --- mag check: AFMS before-takeoff, 1700 RPM ---
+    # --- mag check: AFMS before-takeoff says 1700 RPM; Eric's prop needs 1600 ---
+    mag_rpm_target: float = 1600.0
     mag_rpm_lo: float = 1550.0
     mag_rpm_hi: float = 1900.0
     mag_drop_min_rpm: float = 40.0

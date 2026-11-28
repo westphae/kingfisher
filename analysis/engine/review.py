@@ -174,7 +174,7 @@ def _mag(tr, lim, mag: MagCheck | None, spans, checks, events) -> None:
             "Mag check",
             "caution" if had_takeoff else "skip",
             "not detected",
-            "B-L-R-B near 1700 RPM, drop ≤ 150 RPM, L/R within 50 RPM, EGT rises",
+            f"B-L-R-B near {lim.mag_rpm_target:.0f} RPM, drop ≤ 150 RPM, L/R within 50 RPM, EGT rises",
             "No runup with two mag drops was found. Eric usually does B-L-R-B; a flight with no runup is noted, not scored as a failed drop.",
         )
         return

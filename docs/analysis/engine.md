@@ -60,7 +60,9 @@ Defaults are AFMS Rev K where the supplement states a number:
   before the pull; the climb before it is not counted. 340 and 341
   (11/27/26) hold 56 s this way, where the old count from the climb gave
   204 and 228 s. Without an altitude the old count is the fallback.
-- Mag check at 1700 RPM, drop at most 150 RPM, the two sides within 50 RPM.
+- Mag check at 1600 RPM (the AFMS says 1700; Eric's prop requires 1600,
+  `mag_rpm_target`), about 5 s per mag, drop at most 150 RPM, the two sides
+  within 50 RPM. One low EDM sample counts as a drop.
 - Cruise wide open at 2500 RPM / 15.5–17.5 gph or 2300 RPM / 14.0–16.0 gph,
   never below 2300. Lean of peak at least 60°F, ideally 50–100. The red box
   is between 50°F lean of peak and 125°F rich of peak above 65% power.

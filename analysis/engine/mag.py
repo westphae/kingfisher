@@ -1,6 +1,7 @@
-"""Runup mag check: B-L-R-B at about 1700 RPM.
+"""Runup mag check: B-L-R-B at about 1600 RPM.
 
-AFMS-550 Rev K checks the magnetos at 1700 RPM. The maximum drop is 150 RPM
+AFMS-550 Rev K checks the magnetos at 1700 RPM; Eric's prop requires 1600
+(``mag_rpm_target``), held about 5 s per mag. The maximum drop is 150 RPM
 and the two sides should agree within 50 RPM. Eric's usual pattern is both,
 left, both, right, both. Per-cylinder EGT should rise on the live mag; a
 cylinder whose EGT falls, or a left/right rise that does not match, is a flag.
@@ -46,7 +47,7 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
         return None
     rpm = tr.rpm
     # The whole runup, including the dips, sits below cruise RPM and on the ground.
-    # The baseline (upper part of the window) still has to be near 1700.
+    # The baseline (upper part of the window) still has to be near the target.
     in_band = (rpm >= lim.mag_rpm_lo - 250.0) & (rpm <= lim.mag_rpm_hi + 50.0)
     if tr.gs_kt is not None:
         slow = ~np.isfinite(tr.gs_kt) | (tr.gs_kt < 25.0)
@@ -71,7 +72,7 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
         found = _score_window(tr, lim, i0, i1)
         if found is None:
             continue
-        if best is None or abs(found.baseline_rpm - 1700.0) < abs(best.baseline_rpm - 1700.0):
+        if best is None or abs(found.baseline_rpm - lim.mag_rpm_target) < abs(best.baseline_rpm - lim.mag_rpm_target):
             best = found
     return best
 
@@ -79,7 +80,10 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
 def _score_window(tr: Trace, lim: Limits, i0: int, i1: int) -> MagCheck | None:
     rpm = tr.rpm
     window_rpm = rpm[i0:i1]
-    baseline = float(np.nanpercentile(window_rpm[np.isfinite(window_rpm)], 75)) if np.isfinite(window_rpm).any() else float("nan")
+    # Baseline from the runup itself, not the idle on either side of it: at
+    # 2 s per sample a short runup is only a dozen samples of a padded window.
+    runup = window_rpm[np.isfinite(window_rpm) & (window_rpm >= lim.mag_rpm_lo - 200.0)]
+    baseline = float(np.percentile(runup, 75)) if runup.size >= 4 else float("nan")
     if not np.isfinite(baseline) or not (lim.mag_rpm_lo <= baseline <= lim.mag_rpm_hi + 30):
         return None
     dips = _dips(rpm, tr.t, i0, i1, baseline, lim)
@@ -93,7 +97,19 @@ def _score_window(tr: Trace, lim: Limits, i0: int, i1: int) -> MagCheck | None:
     egt_mean_base = _egt_baseline(tr, i0, mag_dips[0][0])
     drops: list[MagDrop] = []
     for k, (a, b, depth) in enumerate(mag_dips):
-        rise = _egt_rise(tr, a, b, egt_mean_base)
+        # EGT is still climbing from idle early in a short runup, so each
+        # drop is compared with the both-mags samples just before it.
+        pre = [
+            q
+            for q in range(max(i0, a - 3), a)
+            if np.isfinite(rpm[q]) and baseline - rpm[q] < lim.mag_drop_min_rpm
+        ]
+        if pre:
+            local = np.array([nan_median(tr.egt[pre, c]) for c in range(6)])
+            base = np.where(np.isfinite(local), local, egt_mean_base)
+        else:
+            base = egt_mean_base
+        rise = _egt_rise(tr, a, b, base)
         drops.append(MagDrop(side="L" if k == 0 else "R", i0=a, i1=b, drop_rpm=depth, egt_rise=rise))
     pattern = "B-L-R-B" if len(drops) >= 2 else "partial"
     return MagCheck(
@@ -120,13 +136,17 @@ def _dips(rpm, t, i0, i1, baseline: float, lim: Limits) -> list[tuple[int, int, 
             j += 1
             deepest = max(deepest, baseline - float(rpm[j]))
         dur = float(t[j] - t[i]) if j > i else 0.0
-        if 1.0 <= dur <= 20.0 and deepest >= lim.mag_drop_min_rpm:
+        # One EDM sample (2 s) is enough: a short hold on one mag shows as a
+        # single low reading (flight 340, 11/27/26: 1563 and 1555 off 1610).
+        if dur <= 20.0 and deepest >= lim.mag_drop_min_rpm:
             out.append((i, j + 1, float(deepest)))
         i = j + 1
     # Merge dips that are really one dip split by a single sample.
     merged = []
     for dip in out:
-        if merged and dip[0] - merged[-1][1] <= 2:
+        # Two samples back at both mags (4 s on the EDM) is the B between
+        # L and R, as on flight 340; only a lone sample is a split.
+        if merged and dip[0] - merged[-1][1] <= 1:
             prev = merged[-1]
             merged[-1] = (prev[0], dip[1], max(prev[2], dip[2]))
         else:
