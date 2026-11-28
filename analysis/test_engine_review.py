@@ -133,6 +133,23 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(_status(review, "takeoff_ff"), "fail")
         self.assertIn("33", _check(review, "takeoff_ff")["limit"])
 
+    def test_rich_cold_takeoff_passes(self):
+        # Flight 341: 42 gph at a heat-soaked EDM OAT. The table is a floor.
+        for oat_c, ff in ((-5, 42.0), (20, 42.0), (35, 36.0), (30, 33.6)):
+            tr = _trace([
+                _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0, oat=oat_c),
+                _seg(40, rpm=2690, map=29.6, ff=ff, tit=1260, gs=60, alt=500, ias=80, oat=oat_c, oil_t=150),
+                _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140, oat=oat_c),
+            ])
+            review = review_trace(tr, Limits())
+            self.assertEqual(_status(review, "takeoff_ff"), "pass", (oat_c, ff))
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0, oat=0),
+            _seg(40, rpm=2690, map=29.6, ff=33.0, tit=1260, gs=60, alt=500, ias=80, oat=0, oil_t=150),
+            _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140, oat=0),
+        ])
+        self.assertEqual(_status(review_trace(tr, Limits()), "takeoff_ff"), "fail")
+
     def test_ias_saturated_is_a_skip(self):
         tr = _textbook()
         tr.ias_kt = np.full(tr.n, 230.0)

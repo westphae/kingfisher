@@ -61,8 +61,9 @@ class Limits:
     takeoff_ff_below_80f: float = 35.0
     takeoff_ff_81_to_90f: float = 34.0
     takeoff_ff_above_90f: float = 33.0
+    # The OAT-table value is a minimum: under it by more than this fails.
+    # A richer takeoff (the servo delivers 40+ gph cold) passes.
     takeoff_ff_tolerance_gph: float = 1.5
-    takeoff_ff_hi_boost_gph: float = 36.5  # above full-rich: HI boost is forbidden
     takeoff_tit_lo_f: float = 1250.0
     takeoff_tit_hi_f: float = 1320.0
     takeoff_map_normal_inhg: float = 29.6

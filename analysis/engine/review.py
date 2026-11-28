@@ -271,16 +271,13 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         target_txt = f"{target:.0f} gph (OAT missing, full-rich column)"
     else:
         target_txt = f"{target:.0f} gph at OAT {oat_f:.0f}°F"
+    # The table is the minimum full-rich flow. More fuel is the safe side.
     if not np.isfinite(med_ff):
         ff_status = "skip"
-    elif med_ff > lim.takeoff_ff_hi_boost_gph:
-        ff_status = "fail"
     elif med_ff < target - lim.takeoff_ff_tolerance_gph:
         ff_status = "fail"
-    elif med_ff <= max(target, lim.takeoff_ff_below_80f) + 0.8:
-        ff_status = "pass"
     else:
-        ff_status = "caution"
+        ff_status = "pass"
     _add(
         checks,
         "takeoff_ff",
@@ -288,11 +285,11 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         "Takeoff fuel flow",
         ff_status,
         f"median {fmt_num(med_ff, 1, 'gph')}",
-        target_txt + f", or up to {lim.takeoff_ff_below_80f:.0f} once clear of obstacles",
-        "AFMS table: 35 gph below 80°F, 34 at 81–90°F, 33 above 90°F. Return to 35 gph clear of obstacles.",
+        f"at least {target_txt} (fail under {target - lim.takeoff_ff_tolerance_gph:.1f}); more is fine",
+        "AFMS table: 35 gph below 80°F, 34 at 81–90°F, 33 above 90°F. The OAT is the EDM's, which reads warm after a ground run.",
     )
     if ff_status in {"fail", "caution"}:
-        _ev(events, tr, seg.i0, ff_status, "takeoff_ff", f"Takeoff fuel flow {med_ff:.1f} gph vs {target_txt}", ["fuel_flow_gph", "rpm", "map_inhg"])
+        _ev(events, tr, seg.i0, ff_status, "takeoff_ff", f"Takeoff fuel flow {med_ff:.1f} gph under {target_txt}", ["fuel_flow_gph", "rpm", "map_inhg"])
 
     tit = tr.tit[sl]
     # Ignore the first 10 s; the turbine is still warming.

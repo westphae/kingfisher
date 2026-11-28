@@ -44,6 +44,9 @@ row. Events carry a timestamp so the chart can zoom to them.
 Defaults are AFMS Rev K where the supplement states a number:
 
 - Takeoff fuel flow 35 gph below 80°F OAT, 34 at 81–90°F, 33 above 90°F.
+  The table is a minimum: more than 1.5 gph under it fails and a richer
+  takeoff passes (41–42 gph on cold 11/27/26 takeoffs is fine). The OAT is
+  the EDM's, which reads warm after a ground run.
 - Takeoff TIT 1250–1320°F. Climb TIT 1260–1310°F. TIT redline 1650°F.
 - Full-throttle MAP 29.6 in Hg. With the EDM as primary, yellow runs to
   32.0 and red is 32.0. 30–32 is accepted briefly with oil under 170°F.
