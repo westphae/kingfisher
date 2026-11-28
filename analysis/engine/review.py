@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from analysis.engine.boost import find_boost_steps, find_vapor
+from analysis.engine.peak import reference_for
 from analysis.engine.limits import Limits, takeoff_ff_target
 from analysis.engine.mag import MagCheck, detect_mag
 from analysis.engine.phases import Span, label_phases, spans_from_labels
@@ -47,10 +48,10 @@ def review_trace(tr: Trace, lim: Limits | None = None) -> dict:
     _takeoff(tr, lim, spans, checks, events, metrics)
     _climb(tr, lim, spans, checks, events, metrics)
     _level(tr, lim, spans, checks, events, metrics)
-    peak = _peak_tit(tr, lim)
-    _cruise(tr, lim, spans, peak, checks, events, metrics)
+    sweep = _peak_tit(tr, lim)
+    ref = _cruise(tr, lim, spans, sweep, checks, events, metrics)
     _tit_redline(tr, lim, checks, events)
-    _descent(tr, lim, spans, peak, checks, events)
+    _descent(tr, lim, spans, ref, checks, events)
     _landing(tr, lim, spans, checks, events, metrics)
     _shutdown(tr, lim, spans, checks, events)
     _oil(tr, lim, labels, checks, events, metrics)
@@ -833,7 +834,8 @@ def _peak_tit(tr: Trace, lim: Limits) -> dict | None:
     }
 
 
-def _cruise(tr, lim, spans, peak, checks, events, metrics) -> None:
+def _cruise(tr, lim, spans, sweep, checks, events, metrics) -> dict | None:
+    """Score cruise. Returns the reference peak used, for the descent check."""
     segs = [s for s in spans if s.name == "cruise" and s.duration_s >= 60]
     if not segs:
         for item, title, limit in (
@@ -845,11 +847,12 @@ def _cruise(tr, lim, spans, peak, checks, events, metrics) -> None:
             ("lean_find", "Lean find", "a peak sweep of 2 min or less"),
         ):
             _add(checks, item, "cruise", title, "skip", "no cruise segment", limit)
-        return
+        return None
     _cruise_power(tr, lim, segs, checks, events, metrics)
-    _cruise_mixture(tr, lim, segs, peak, checks, events, metrics)
+    ref = _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics)
     _cruise_cht(tr, lim, segs, checks, events, metrics)
     _cruise_stable(tr, lim, segs, checks, events, metrics)
+    return ref
 
 
 def _cruise_power(tr, lim, segs, checks, events, metrics) -> None:
@@ -915,40 +918,50 @@ def _ff_band(rpm: float, lim: Limits) -> tuple[tuple[float, float] | None, str]:
     return None, "below 2300 RPM"
 
 
-def _cruise_mixture(tr, lim, segs, peak, checks, events, metrics) -> None:
+def _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics) -> dict | None:
     longest = max(segs, key=lambda s: s.duration_s)
     start = min(longest.i1 - 1, longest.i0 + int(45 / max(tr.dt_s, 0.5)))
     tit = nan_median(tr.tit[start:longest.i1])
     ff = nan_median(tr.ff[start:longest.i1])
-    if peak is None or not np.isfinite(tit):
-        _add(checks, "lean_find", "cruise", "Lean find", "skip", "no TIT peak", f"typically {lim.peak_tit_typical_lo_f:.0f}–{lim.peak_tit_typical_hi_f:.0f} °F, sweep ≤ {lim.lean_find_max_s:.0f}s")
-        _add(checks, "cruise_mixture", "cruise", "Cruise mixture", "skip", "no TIT peak to measure against", "≥ 60°F LOP or ≥ 125°F ROP")
-        _add(checks, "cruise_redbox", "cruise", "Red box", "skip", "no TIT peak", "not between 50°F LOP and 125°F ROP above 65% power")
-        return
-    depth = float(peak["tit_f"] - tit)  # positive when cruise TIT is under the peak
-    side = _mixture_side(ff, peak.get("ff"), depth)
-    kind = peak["kind"]
-    find_status = "pass"
-    if kind == "lean_find":
-        dur = peak.get("duration_s") or 0.0
-        find_obs = f"peak {peak['tit_f']:.0f}°F in {dur:.0f}s"
+    cruise_rpm = nan_median(tr.rpm[start:longest.i1])
+    found = reference_for(lim, cruise_rpm)
+    ref_rpm, ref = found if found is not None else (None, None)
+
+    # A lean find in this flight is information, not a requirement: the peak
+    # comes from the stored reference for the cruise RPM.
+    find_limit = f"not required each flight; the peak comes from the stored reference (sweep ≤ {lim.lean_find_max_s:.0f}s if flown)"
+    if sweep is not None and sweep.get("kind") == "lean_find":
+        dur = sweep.get("duration_s") or 0.0
+        find_obs = f"peak {sweep['tit_f']:.0f}°F in {dur:.0f}s"
+        if ref is not None:
+            find_obs += f" ({ref_rpm} RPM reference {float(ref['tit_f']):.0f}°F)"
+        find_status = "pass"
         if dur > lim.lean_find_max_s:
             find_status = "caution"
-            _ev(events, tr, peak["i"], "caution", "lean_find", f"Lean find took {dur:.0f}s", ["tit1_f", "fuel_flow_gph"])
-        if not (lim.peak_tit_typical_lo_f - 30 <= peak["tit_f"] <= lim.peak_tit_typical_hi_f + 20):
-            find_status = _worse(find_status, "caution")
+            _ev(events, tr, sweep["i"], "caution", "lean_find", f"Lean find took {dur:.0f}s", ["tit1_f", "fuel_flow_gph"])
     else:
-        find_status = "caution"
-        find_obs = f"no sweep; maximum TIT {peak['tit_f']:.0f}°F used as the peak"
-    _add(
-        checks,
-        "lean_find",
-        "cruise",
-        "Lean find",
-        find_status,
-        find_obs,
-        f"peak typically {lim.peak_tit_typical_lo_f:.0f}–{lim.peak_tit_typical_hi_f:.0f} °F, sweep ≤ {lim.lean_find_max_s:.0f}s",
-    )
+        find_status = "skip"
+        find_obs = "no lean-find sweep this flight"
+    _add(checks, "lean_find", "cruise", "Lean find", find_status, find_obs, find_limit)
+
+    if ref is None or not np.isfinite(tit):
+        why = (
+            f"no reference peak for {cruise_rpm:.0f} RPM"
+            if ref is None and np.isfinite(cruise_rpm)
+            else ("no reference peak" if ref is None else "no cruise TIT")
+        )
+        have = ", ".join(f"{k} RPM" for k in sorted(lim.ref_peaks or {})) or "none"
+        detail = f"Stored reference peaks: {have}. Record one with analyze_flights.py engine-peak after a lean-find flight."
+        _add(checks, "cruise_mixture", "cruise", "Cruise mixture", "skip", why, "≥ 60°F LOP or ≥ 125°F ROP", detail)
+        _add(checks, "cruise_redbox", "cruise", "Red box", "skip", why, "not between 50°F LOP and 125°F ROP above 65% power", detail)
+        metrics["cruise_ref_rpm"] = None
+        return None
+    peak_tit = float(ref["tit_f"])
+    peak_ff = ref.get("ff_gph")
+    peak_ff = float(peak_ff) if peak_ff is not None else None
+    depth = peak_tit - tit  # positive when cruise TIT is under the peak
+    side = _mixture_side(ff, peak_ff, depth)
+    peak = {"tit_f": peak_tit, "ff": peak_ff, "rpm": ref_rpm}
     if side == "LOP":
         if depth >= lim.lop_min_f and depth <= lim.lop_ideal_hi_f:
             mix_status = "pass"
@@ -957,7 +970,7 @@ def _cruise_mixture(tr, lim, segs, peak, checks, events, metrics) -> None:
         else:
             mix_status = "fail" if depth < lim.redbox_lop_f else "caution"
         limit = f"at least {lim.lop_min_f:.0f}°F LOP, ideally {lim.lop_ideal_lo_f:.0f}–{lim.lop_ideal_hi_f:.0f}"
-        obs = f"{depth:.0f}°F LOP (cruise TIT {tit:.0f}, peak {peak['tit_f']:.0f})"
+        obs = f"{depth:.0f}°F LOP (cruise TIT {tit:.0f}, {ref_rpm} RPM reference peak {peak_tit:.0f})"
     elif side == "ROP":
         rpm = nan_median(tr.rpm[start:longest.i1])
         mp = nan_median(tr.map_inhg[start:longest.i1])
@@ -971,11 +984,17 @@ def _cruise_mixture(tr, lim, segs, peak, checks, events, metrics) -> None:
     else:
         mix_status = "caution"
         limit = "need a fuel flow at the peak to tell LOP from ROP"
-        obs = f"cruise TIT {tit:.0f}°F, peak {peak['tit_f']:.0f}°F, side unknown"
-    if kind == "max_observed":
-        obs += " (peak is the maximum TIT, not a lean-find sweep)"
-        mix_status = _worse(mix_status, "caution") if mix_status == "pass" else mix_status
-    _add(checks, "cruise_mixture", "cruise", "Cruise mixture", mix_status, obs, limit)
+        obs = f"cruise TIT {tit:.0f}°F, {ref_rpm} RPM reference peak {peak_tit:.0f}°F, side unknown"
+    _add(
+        checks,
+        "cruise_mixture",
+        "cruise",
+        "Cruise mixture",
+        mix_status,
+        obs,
+        limit,
+        f"Reference: {ref.get('source') or 'limits.json'}.",
+    )
     if mix_status in {"fail", "caution"}:
         _ev(events, tr, longest.i0, mix_status, "cruise_mixture", obs, ["tit1_f", "fuel_flow_gph"])
 
@@ -1020,13 +1039,15 @@ def _cruise_mixture(tr, lim, segs, peak, checks, events, metrics) -> None:
     hp = None
     if side == "LOP" and np.isfinite(ff):
         hp = float(ff) * lim.lop_hp_per_gph
-    metrics["peak_tit_f"] = round(float(peak["tit_f"]), 1)
-    metrics["peak_tit_kind"] = kind
+    metrics["peak_tit_f"] = round(peak_tit, 1)
+    metrics["peak_tit_kind"] = "reference"
+    metrics["cruise_ref_rpm"] = ref_rpm
     metrics["lop_depth_f"] = round(depth, 1) if side == "LOP" else None
     metrics["rop_depth_f"] = round(depth, 1) if side == "ROP" else None
     metrics["mixture_side"] = side
     metrics["hp_est"] = None if hp is None else round(hp, 1)
     metrics["power_pct"] = None if power is None else round(float(power), 1)
+    return peak
 
 
 def _mixture_side(cruise_ff: float, peak_ff: float | None, depth: float) -> str:

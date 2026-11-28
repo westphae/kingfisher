@@ -60,6 +60,39 @@ Defaults are AFMS Rev K where the supplement states a number:
   is between 50°F lean of peak and 125°F rich of peak above 65% power.
   Rich of peak is limited to 25 in Hg and 2500 RPM and at least 125°F rich.
   Lean-of-peak horsepower is fuel flow times 14.9.
+
+## Reference peak
+
+Lean of peak is measured against a stored TIT peak for the cruise RPM, not
+against the hottest TIT of the flight being scored (a flight flown lean of
+peak never reaches peak, so its maximum is not the peak). Eric finds the
+peak once per RPM on a dedicated lean-find flight. The defaults hold 2300
+RPM: 1,541°F TIT at about 16.2 gph and 29.6 in Hg, from JPI flight 306 on
+08/30/26 (U260921.JPI, three slow sweeps between 11:40 and 11:49 CDT). The
+probe lags, so leaning showed the peak at 15.5–15.7 gph and enriching at
+16.8; the stored fuel flow is the mean. The fuel flow decides which side of
+peak cruise is on (more than 0.4 gph under it is lean of peak).
+
+A cruise RPM within 75 RPM of a stored entry uses it. With no entry, the
+cruise-mixture and red-box checks are skips that say "no reference peak for
+N RPM", not failures. 2500 RPM has no entry yet. A lean find in the scored
+flight is reported but not expected; a flight without one skips that line.
+
+To record a new peak after a lean-find flight:
+
+```sh
+uv run --project analysis python scripts/analyze_flights.py engine-peak \
+    --rpm 2500 --db ~/kingfisher/flights/<session>.db          # prints the entry
+uv run --project analysis python scripts/analyze_flights.py engine-peak \
+    --rpm 2500 --jpi U2612xx.JPI --jpi-flight 342 --write       # merges into limits.json
+```
+
+`engine-peak` looks for slow mixture sweeps at that RPM and steady MAP in
+which TIT rises to a maximum and falls at least 20°F on both sides. It can
+also be typed by hand: `ref_peaks` in `limits.json` is merged over the
+defaults, for example `{"ref_peaks": {"2500": {"tit_f": 1580, "ff_gph":
+18.5, "source": "11/30/26 lean find"}}}`. A new entry changes the limits
+fingerprint, so the next engine run re-reviews every flight.
 - Descent keeps CHT at or above 240°F. Approach fuel flow is 1–2 gph above
   cruise. After a high-power taxi, idle 10–20 seconds before shutdown.
 - Oil pressure red below 10 and above 100, yellow 10–30, green to 60.

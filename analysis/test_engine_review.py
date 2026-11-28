@@ -287,9 +287,66 @@ class ReviewTests(unittest.TestCase):
         ff = np.full(n, 16.0)
         ff[10:18] = 18.0
         tr = _trace([(n, {"rpm": 2500, "map": 29.5, "ff": ff, "tit": tit, "gs": 150, "alt": 8000, "ias": 150})], hp=75.0)
-        review = review_trace(tr, Limits())
+        lim = Limits(ref_peaks={"2500": {"tit_f": 1600.0, "ff_gph": 18.0}})
+        review = review_trace(tr, lim)
         self.assertEqual(_status(review, "cruise_redbox"), "fail")
         self.assertGreater(review["metrics"].get("cht3_offset_cruise_f") or 0, 10)
+
+    def test_lop_is_measured_from_the_stored_reference_peak(self):
+        def cruise(rpm, tit, ff):
+            n = int(8 * 60 / 2)
+            return _trace([(n, {"rpm": rpm, "map": 30.0, "ff": ff, "tit": tit, "gs": 150, "alt": 8000, "ias": 150})], hp=70.0)
+
+        # 2300 RPM: default reference from flight 306 (1541°F at 16.2 gph).
+        review = review_trace(cruise(2300, 1460.0, 14.0), Limits())
+        self.assertEqual(_status(review, "cruise_mixture"), "pass")
+        self.assertIn("81°F LOP", _check(review, "cruise_mixture")["observed"])
+        self.assertEqual(review["metrics"]["cruise_ref_rpm"], 2300)
+        # No lean-find this flight is not held against it.
+        self.assertEqual(_status(review, "lean_find"), "skip")
+
+        # 2500 RPM: no reference yet. The maximum TIT is not used as the peak.
+        review = review_trace(cruise(2500, 1506.0, 16.1), Limits())
+        self.assertEqual(_status(review, "cruise_mixture"), "skip")
+        self.assertIn("no reference peak for 2500 RPM", _check(review, "cruise_mixture")["observed"])
+        self.assertEqual(_status(review, "cruise_redbox"), "skip")
+
+        # Once 2500 is recorded it is used.
+        lim = Limits(ref_peaks={**Limits().ref_peaks, "2500": {"tit_f": 1580.0, "ff_gph": 18.5}})
+        review = review_trace(cruise(2500, 1506.0, 16.1), lim)
+        self.assertEqual(_status(review, "cruise_mixture"), "pass")
+        self.assertIn("74°F LOP", _check(review, "cruise_mixture")["observed"])
+
+    def test_limits_json_ref_peaks_merge_over_defaults(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from analysis.engine.limits import load_limits
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "limits.json"
+            path.write_text(json.dumps({"ref_peaks": {"2500": {"tit_f": 1580, "ff_gph": 18.5}}}))
+            lim = load_limits(path)
+        self.assertEqual(sorted(lim.ref_peaks), ["2300", "2500"])
+        self.assertEqual(lim.ref_peaks["2300"]["tit_f"], 1541.0)
+
+    def test_derive_reference_from_slow_sweeps(self):
+        from analysis.engine.peak import derive_reference
+
+        # Cruise at 2300, then lean 19 -> 13 gph over 3 minutes with TIT
+        # peaking at 15.5 gph, the way flight 306 (08/30/26) did it.
+        ff = np.concatenate([np.full(60, 19.0), np.linspace(19.0, 13.0, 90), np.full(60, 13.0)])
+        tit = 1540.0 - 9.0 * (ff - 15.5) ** 2
+        tr = _trace([(ff.size, {"rpm": 2300, "map": 29.6, "ff": ff, "tit": tit, "gs": 150, "alt": 6000, "ias": 150})])
+        ref = derive_reference(tr, 2300)
+        self.assertIsNotNone(ref)
+        self.assertAlmostEqual(ref["tit_f"], 1540.0, delta=2)
+        self.assertAlmostEqual(ref["ff_gph"], 15.5, delta=0.3)
+        self.assertEqual(ref["detail"][0]["dir"], "lean")
+        # Steady lean-of-peak cruise is not a sweep.
+        flat = _trace([(200, {"rpm": 2300, "map": 29.6, "ff": 14.0, "tit": 1460.0, "gs": 150, "alt": 6000})])
+        self.assertIsNone(derive_reference(flat, 2300))
 
     def test_raw_jpi_without_ias_skips_the_speed_check(self):
         tr = _textbook()

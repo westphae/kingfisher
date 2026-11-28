@@ -15,8 +15,25 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+
+# 2300 RPM: JPI flight 306, 08/30/26 (U260921.JPI), four slow mixture sweeps
+# at 2300 RPM and 29.6 in Hg between 16:40 and 16:49 UTC (three pass
+# the detector: lean 1536°F at 15.5 gph, enrich 1537 at 16.8, lean 1541 at
+# 15.7). Derived with
+# ``engine-peak --rpm 2300``. 2500 RPM is still to be flown.
+_REF_PEAKS: dict = {
+    "2300": {
+        "tit_f": 1541.0,
+        "ff_gph": 16.2,
+        "egt_f": 1530.0,
+        "map_inhg": 29.6,
+        "sweeps": 3,
+        "source": "JPI flight 306 (U260921.JPI) peak at 2026-08-30T16:47:54Z",
+    },
+}
 
 
 @dataclass
@@ -132,6 +149,13 @@ class Limits:
     peak_tit_typical_lo_f: float = 1580.0
     peak_tit_typical_hi_f: float = 1630.0
     lean_find_max_s: float = 120.0
+    # Reference TIT peak per cruise RPM, from a dedicated lean-find flight
+    # (``analyze_flights.py engine-peak``). Lean of peak on every flight is
+    # measured against the entry for its cruise RPM; with none, the mixture
+    # and red-box checks are skipped ("no reference peak"), not failed.
+    # limits.json ``ref_peaks`` entries are merged over these.
+    ref_peaks: dict = field(default_factory=lambda: {k: dict(v) for k, v in _REF_PEAKS.items()})
+    ref_peak_rpm_tol: float = 75.0
     redbox_lop_f: float = 50.0
     redbox_rop_f: float = 125.0
     redbox_power_pct: float = 65.0
@@ -210,7 +234,13 @@ def load_limits(path: Path | None = None) -> Limits:
             continue
         current = getattr(lim, key)
         try:
-            if isinstance(current, tuple):
+            if isinstance(current, dict):
+                if not isinstance(value, dict):
+                    raise TypeError("expected an object")
+                merged = {k: dict(v) for k, v in current.items()}
+                merged.update({str(k): dict(v) for k, v in value.items()})
+                setattr(lim, key, merged)
+            elif isinstance(current, tuple):
                 setattr(lim, key, tuple(float(v) for v in value))
             else:
                 setattr(lim, key, type(current)(value))

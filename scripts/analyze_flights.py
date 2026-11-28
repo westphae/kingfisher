@@ -31,6 +31,8 @@ if str(_ROOT) not in sys.path:
 from analysis.cal_accel import run as run_cal_accel
 from analysis.engine.cli import add_parser as add_engine_parser
 from analysis.engine.cli import cmd_engine
+from analysis.engine.peak import add_parser as add_engine_peak_parser
+from analysis.engine.peak import cmd_engine_peak
 from analysis.jpi.auto import add_parser as add_jpi_auto_parser
 from analysis.jpi.auto import cmd_jpi_auto
 from analysis.jpi.cli import add_parser as add_jpi_parser
@@ -382,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_jpi_parser(sub)
     add_jpi_auto_parser(sub)
     add_engine_parser(sub)
+    add_engine_peak_parser(sub)
 
     return p
 
@@ -412,6 +415,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_jpi_auto(args)
     if args.cmd == "engine":
         return cmd_engine(args)
+    if args.cmd == "engine-peak":
+        return cmd_engine_peak(args)
     return 1
 
 
