@@ -32,6 +32,12 @@ _SUFFIXES = {".jpi", ".dat", ".csv", ".txt"}
 # each flush; two minutes is longer than a flush and shorter than a flight.
 _LIVE_S = 120.0
 _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
+# Bump when the alignment gates or fit in ``analysis/jpi/align.py`` change
+# in a way that could turn a refused pair into an accepted one (or the other
+# way). Every DB with a refused or overlap-dropped pair is then opened once
+# and tried again. A ledger with no ``align_version`` is stamped with the
+# current value without a retry, so adding this key never forces a walk.
+ALIGN_VERSION = 1
 
 
 def run_auto(
@@ -74,7 +80,7 @@ def run_auto(
     for row in ledger.get("attempts") or []:
         if row.get("db") and "recorder has this session open" not in (row.get("reason") or ""):
             considered.add(row["db"])
-    pending = _decoder_pending(ledger)
+    pending = _decoder_pending(ledger) | _align_pending(ledger)
     to_open, skipped_unchanged = _partition_dbs(
         selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered, pending
     )
@@ -135,7 +141,8 @@ def run_auto(
         else:
             if db.name in pending:
                 pending.discard(db.name)
-                ledger["decoder_pending"] = sorted(pending)
+                ledger["decoder_pending"] = sorted(set(ledger.get("decoder_pending") or []) - {db.name})
+                ledger["align_pending"] = sorted(set(ledger.get("align_pending") or []) - {db.name})
         st = db.stat()
         row = {"name": db.name, "mtime_ns": st.st_mtime_ns, "size": st.st_size}
         if span is not None:
@@ -673,6 +680,37 @@ def _decoder_pending(ledger: dict) -> set[str]:
     return set(ledger.get("decoder_pending") or [])
 
 
+def _align_pending(ledger: dict) -> set[str]:
+    """DBs to reopen once after ``ALIGN_VERSION`` changes.
+
+    Only pairs the alignment code rejected can change outcome, so those DBs
+    are queued: a refused pair, or one dropped as overlapping. A ledger that
+    never had a version is stamped, not queued.
+    """
+    version = ledger.get("align_version")
+    if version is None:
+        ledger["align_version"] = ALIGN_VERSION
+    elif int(version) != ALIGN_VERSION:
+        names = {
+            row["db"]
+            for row in ledger.get("attempts") or []
+            if row.get("db") and row.get("status") in {"refused", "overlap"}
+        }
+        names |= set(ledger.get("align_pending") or [])
+        ledger["align_version"] = ALIGN_VERSION
+        ledger["align_pending"] = sorted(names)
+    return set(ledger.get("align_pending") or [])
+
+
+def _cheap_span(db: Path) -> tuple[float, float] | None:
+    """A DB's time span from a read-only MIN/MAX, without fitting anything."""
+    conn = _connect(db, write=False)
+    try:
+        return _db_span(conn)
+    finally:
+        conn.close()
+
+
 def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered=None, pending=None):
     """Split selected DBs into those that need opening and those that do not."""
     changed_spans = [s for item in files if not item.get("reused") for s in (item.get("spans") or [])]
@@ -700,6 +738,19 @@ def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, up
         span = None
         if prev and prev.get("span") and len(prev["span"]) == 2:
             span = (float(prev["span"][0]), float(prev["span"][1]))
+        else:
+            # A ledger from before spans were stored for every DB. Read the
+            # span once, keep it in the ledger row, and do not fit anything.
+            # A DB with no gps or press_alt rows has nothing to overlap.
+            try:
+                span = _cheap_span(db)
+            except (sqlite3.Error, OSError):
+                to_open.append(db)
+                continue
+            if span is None:
+                skipped.append(db)
+                continue
+            prev_dbs.setdefault(db.name, {"name": db.name})["span"] = [span[0], span[1]]
         if span is None or _span_overlaps_changed(span, changed_spans, window_s):
             to_open.append(db)
         else:

@@ -523,5 +523,103 @@ class IncrementalTests(unittest.TestCase):
             self.assertGreaterEqual(opened.count(second.name), 1)
 
 
+    def _tree(self, tmp):
+        root = Path(tmp)
+        flights = root / "flights"
+        raw = root / "raw"
+        flights.mkdir()
+        raw.mkdir()
+        return root, flights, raw
+
+    def test_legacy_ledger_without_db_spans_does_not_open_every_db(self):
+        # A ledger written before spans were stored for every DB used to
+        # force a full open of every DB whenever one JPI file changed.
+        auto = __import__("analysis.jpi.auto", fromlist=["_one_db"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root, flights, raw = self._tree(tmp)
+            june = flights / "20240601T180000Z.db"
+            others = [flights / f"2024{m:02d}01T180000Z.db" for m in (7, 8, 9)]
+            _db(june)
+            for m, path in zip((7, 8, 9), others):
+                _db(path, start=datetime(2024, m, 1, 17, 55, tzinfo=timezone.utc))
+            _csv(raw / "U240601.JPI", "one")
+            ledger = root / "ingest.json"
+            with mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            data = json.loads(ledger.read_text())
+            for row in data["dbs"]:
+                row.pop("span", None)
+            ledger.write_text(json.dumps(data), encoding="utf-8")
+            _csv(raw / "U240601.JPI", "two")
+            with (
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()),
+                mock.patch("analysis.jpi.auto._one_db", wraps=auto._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            self.assertEqual([c.args[0].name for c in opened.call_args_list], [june.name])
+            data = json.loads(ledger.read_text())
+            self.assertTrue(all(row.get("span") for row in data["dbs"]))
+            # And the next changed file does not read spans again.
+            _csv(raw / "U240601.JPI", "three")
+            with (
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()),
+                mock.patch("analysis.jpi.auto._cheap_span") as cheap,
+                mock.patch("analysis.jpi.auto._one_db", wraps=auto._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            cheap.assert_not_called()
+            self.assertEqual([c.args[0].name for c in opened.call_args_list], [june.name])
+
+    def test_refused_pair_is_not_retried_until_align_version_changes(self):
+        auto = __import__("analysis.jpi.auto", fromlist=["_one_db"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root, flights, raw = self._tree(tmp)
+            refused_db = flights / "20240601T180000Z.db"
+            other = flights / "20240901T180000Z.db"
+            _db(refused_db)
+            _db(other, start=datetime(2024, 9, 1, 17, 55, tzinfo=timezone.utc))
+            _csv(raw / "U240601.JPI", "one")
+            ledger = root / "ingest.json"
+            with mock.patch("analysis.jpi.auto.align_flight", return_value=_refused()):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            data = json.loads(ledger.read_text())
+            self.assertEqual(data["align_version"], auto.ALIGN_VERSION)
+            self.assertTrue(any(a["status"] == "refused" for a in data["attempts"]))
+            # Unchanged: no DB is opened, no fit is tried.
+            with (
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()) as fit,
+                mock.patch("analysis.jpi.auto._one_db", wraps=auto._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            fit.assert_not_called()
+            opened.assert_not_called()
+            # A ledger with no align_version is stamped, not retried.
+            data = json.loads(ledger.read_text())
+            del data["align_version"]
+            ledger.write_text(json.dumps(data), encoding="utf-8")
+            with (
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()) as fit,
+                mock.patch("analysis.jpi.auto._one_db", wraps=auto._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            fit.assert_not_called()
+            opened.assert_not_called()
+            self.assertEqual(json.loads(ledger.read_text())["align_version"], auto.ALIGN_VERSION)
+            # New alignment code: only the DB with the refused pair is retried, once.
+            with (
+                mock.patch("analysis.jpi.auto.ALIGN_VERSION", 99),
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()) as fit,
+                mock.patch("analysis.jpi.auto._one_db", wraps=auto._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+                self.assertEqual([c.args[0].name for c in opened.call_args_list], [refused_db.name])
+                self.assertEqual(fit.call_count, 1)
+                data = json.loads(ledger.read_text())
+                self.assertEqual(data["align_version"], 99)
+                self.assertEqual(data["align_pending"], [])
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+                self.assertEqual(fit.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
