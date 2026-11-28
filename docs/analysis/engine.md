@@ -83,8 +83,18 @@ peak cruise is on (more than 0.4 gph under it is lean of peak).
 
 A cruise RPM within 75 RPM of a stored entry uses it. With no entry, the
 cruise-mixture and red-box checks are skips that say "no reference peak for
-N RPM", not failures. 2500 RPM has no entry yet. A lean find in the scored
+N RPM", not failures. A lean find in the scored
 flight is reported but not expected; a flight without one skips that line.
+
+2500 RPM has a provisional entry until it is flown: peak fuel flow 17.6 gph,
+Eric's estimate of the 2300 peak scaled by RPM (16.2 × 2500/2300), with no
+peak TIT. Against it, lean of peak is the fuel flow under 17.6 gph, shown
+in gph and as an estimate in °F at 32°F per gph (the low end of the
+flight 306 lean slope, so it under-credits LOP; 60°F ≈ 1.9 gph). Results
+say "provisional peak" and are never worse than a caution. Rich of the
+estimate, the red box is a skip because ROP depth needs a peak TIT. The
+descent TIT comparison is skipped. Recording a real 2500 peak replaces
+the whole entry.
 
 To record a new peak after a lean-find flight:
 

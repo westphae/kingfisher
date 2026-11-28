@@ -23,7 +23,13 @@ from pathlib import Path
 # at 2300 RPM and 29.6 in Hg between 16:40 and 16:49 UTC (three pass
 # the detector: lean 1536°F at 15.5 gph, enrich 1537 at 16.8, lean 1541 at
 # 15.7). Derived with
-# ``engine-peak --rpm 2300``. 2500 RPM is still to be flown.
+# ``engine-peak --rpm 2300``. Eric confirmed it as his lean-find (11/28/26).
+#
+# 2500 RPM is provisional until it is flown: Eric's estimate is the 2300
+# peak fuel flow scaled by RPM, 16.2 × 2500/2300 = 17.6 gph. There is no
+# measured peak TIT, so it carries no ``tit_f``; the review measures lean of
+# peak by fuel flow under it and never fails on it. ``engine-peak --rpm 2500
+# --write`` after a 2500 RPM lean-find replaces the whole entry.
 _REF_PEAKS: dict = {
     "2300": {
         "tit_f": 1541.0,
@@ -32,6 +38,11 @@ _REF_PEAKS: dict = {
         "map_inhg": 29.6,
         "sweeps": 3,
         "source": "JPI flight 306 (U260921.JPI) peak at 2026-08-30T16:47:54Z",
+    },
+    "2500": {
+        "ff_gph": 17.6,
+        "provisional": True,
+        "source": "estimated: 2300 RPM lean-find peak fuel flow 16.2 gph × 2500/2300 (no 2500 RPM lean-find yet)",
     },
 }
 
@@ -160,6 +171,10 @@ class Limits:
     # limits.json ``ref_peaks`` entries are merged over these.
     ref_peaks: dict = field(default_factory=lambda: {k: dict(v) for k, v in _REF_PEAKS.items()})
     ref_peak_rpm_tol: float = 75.0
+    # Lean-side TIT slope, for a reference with only a peak fuel flow
+    # (provisional). Flight 306 at 2300 RPM: 32–37°F per gph over the
+    # 13–16 gph lean sweeps; the low end, so the estimate under-credits LOP.
+    lop_f_per_gph: float = 32.0
     redbox_lop_f: float = 50.0
     redbox_rop_f: float = 125.0
     redbox_power_pct: float = 65.0

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from analysis.engine.boost import find_boost_steps, find_vapor
-from analysis.engine.peak import reference_for
+from analysis.engine.peak import is_provisional, reference_for
 from analysis.engine.limits import Limits, takeoff_ff_target
 from analysis.engine.mag import MagCheck, detect_mag
 from analysis.engine.phases import Span, label_phases, spans_from_labels
@@ -979,7 +979,7 @@ def _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics) -> dict | Non
     if sweep is not None and sweep.get("kind") == "lean_find":
         dur = sweep.get("duration_s") or 0.0
         find_obs = f"peak {sweep['tit_f']:.0f}°F in {dur:.0f}s"
-        if ref is not None:
+        if ref is not None and not is_provisional(ref):
             find_obs += f" ({ref_rpm} RPM reference {float(ref['tit_f']):.0f}°F)"
         find_status = "pass"
         if dur > lim.lean_find_max_s:
@@ -1002,6 +1002,8 @@ def _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics) -> dict | Non
         _add(checks, "cruise_redbox", "cruise", "Red box", "skip", why, "not between 50°F LOP and 125°F ROP above 65% power", detail)
         metrics["cruise_ref_rpm"] = None
         return None
+    if is_provisional(ref) and ref.get("tit_f") is None:
+        return _cruise_mixture_ff(tr, lim, longest, start, ff, ref_rpm, ref, checks, events, metrics)
     peak_tit = float(ref["tit_f"])
     peak_ff = ref.get("ff_gph")
     peak_ff = float(peak_ff) if peak_ff is not None else None
@@ -1094,6 +1096,73 @@ def _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics) -> dict | Non
     metrics["hp_est"] = None if hp is None else round(hp, 1)
     metrics["power_pct"] = None if power is None else round(float(power), 1)
     return peak
+
+
+def _cruise_mixture_ff(tr, lim, longest, start, ff, ref_rpm, ref, checks, events, metrics) -> None:
+    """Score against a provisional reference that has only a peak fuel flow.
+
+    Lean of peak is the fuel flow under the estimated peak, shown in gph and
+    as an estimate in °F (``lop_f_per_gph``). An estimate never fails a
+    flight: the worst result is a caution labeled "provisional peak".
+    Returns None, so the descent check has no peak TIT to compare against.
+    """
+    peak_ff = float(ref["ff_gph"])
+    src = f"Provisional reference: {ref.get('source') or 'limits.json'}. Replace it with analyze_flights.py engine-peak --rpm {ref_rpm} --write after a {ref_rpm} RPM lean-find."
+    tag = f"provisional {ref_rpm} RPM peak {peak_ff:.1f} gph"
+    metrics["cruise_ref_rpm"] = ref_rpm
+    metrics["cruise_ref_provisional"] = True
+    metrics["peak_tit_f"] = None
+    metrics["peak_tit_kind"] = "provisional_ff"
+    metrics["peak_ff_gph"] = round(peak_ff, 1)
+    if not np.isfinite(ff):
+        _add(checks, "cruise_mixture", "cruise", "Cruise mixture", "skip", f"no cruise fuel flow ({tag})", "≥ 60°F LOP or ≥ 125°F ROP", src)
+        _add(checks, "cruise_redbox", "cruise", "Red box", "skip", f"no cruise fuel flow ({tag})", "not between 50°F LOP and 125°F ROP above 65% power", src)
+        return None
+    under = peak_ff - float(ff)  # gph lean of the estimated peak
+    est = under * lim.lop_f_per_gph
+    side = "LOP" if under > 0.4 else ("ROP" if under < -0.4 else "near peak")
+    lop_gph = lim.lop_min_f / lim.lop_f_per_gph
+    if side == "LOP":
+        mix_status = "pass" if lim.lop_min_f <= est <= lim.lop_ideal_hi_f else "caution"
+        obs = f"~{est:.0f}°F LOP est. ({under:.1f} gph under the {tag}; cruise {ff:.1f} gph)"
+    elif side == "ROP":
+        mix_status = "caution"
+        obs = f"rich of the {tag} by {-under:.1f} gph (cruise {ff:.1f} gph); ROP depth needs a measured peak TIT"
+    else:
+        mix_status = "caution"
+        obs = f"near the {tag} (cruise {ff:.1f} gph)"
+    limit = f"at least {lim.lop_min_f:.0f}°F LOP (≈ {lop_gph:.1f} gph under peak at {lim.lop_f_per_gph:.0f}°F/gph); provisional peak, caution at worst"
+    _add(checks, "cruise_mixture", "cruise", "Cruise mixture", mix_status, obs, limit, src)
+    if mix_status == "caution":
+        _ev(events, tr, longest.i0, "caution", "cruise_mixture", obs, ["tit1_f", "fuel_flow_gph"])
+
+    power, power_src = _power_pct(tr, start, longest.i1, "LOP" if side == "LOP" else side, ff, lim)
+    box_limit = f"not between {lim.redbox_lop_f:.0f}°F LOP and {lim.redbox_rop_f:.0f}°F ROP above {lim.redbox_power_pct:.0f}% power; provisional peak, caution at worst"
+    if side == "ROP":
+        box_status, box_obs = "skip", f"ROP depth unknown against the {tag}"
+    elif power is None:
+        box_status, box_obs = "skip", f"power unknown ({tag})"
+    else:
+        in_box = side == "near peak" or est < lim.redbox_lop_f
+        if in_box and power >= lim.redbox_power_pct:
+            box_status = "caution"
+            box_obs = f"inside the red box by estimate (~{max(est, 0):.0f}°F LOP at {power:.0f}% via {power_src}; {tag})"
+        elif in_box:
+            box_status = "pass"
+            box_obs = f"inside 50 LOP–125 ROP by estimate but power is {power:.0f}% ({tag})"
+        else:
+            box_status = "pass"
+            box_obs = f"outside the red box by estimate ({power:.0f}% via {power_src}; {tag})"
+    _add(checks, "cruise_redbox", "cruise", "Red box", box_status, box_obs, box_limit, src)
+    if box_status == "caution":
+        _ev(events, tr, longest.i0, "caution", "redbox", box_obs, ["tit1_f", "fuel_flow_gph", "map_inhg"])
+    metrics["lop_depth_f"] = round(est, 1) if side == "LOP" else None
+    metrics["lop_gph"] = round(under, 2) if side == "LOP" else None
+    metrics["rop_depth_f"] = None
+    metrics["mixture_side"] = side if side != "near peak" else "unknown"
+    metrics["hp_est"] = round(float(ff) * lim.lop_hp_per_gph, 1) if side == "LOP" else None
+    metrics["power_pct"] = None if power is None else round(float(power), 1)
+    return None
 
 
 def _mixture_side(cruise_ff: float, peak_ff: float | None, depth: float) -> str:

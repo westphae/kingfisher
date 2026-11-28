@@ -47,17 +47,21 @@ class Sweep:
 
 
 def reference_for(lim: Limits, rpm: float) -> tuple[int, dict] | None:
-    """The stored reference whose RPM is nearest ``rpm`` within the tolerance."""
+    """The stored reference whose RPM is nearest ``rpm`` within the tolerance.
+
+    An entry needs a peak TIT or, for a provisional estimate, a peak fuel flow.
+    """
     if rpm is None or not np.isfinite(rpm):
         return None
     best = None
     for key, entry in (lim.ref_peaks or {}).items():
         try:
             ref_rpm = int(float(key))
-            tit = float(entry["tit_f"])
-        except (KeyError, TypeError, ValueError):
+            tit = _num(entry.get("tit_f"))
+            ff = _num(entry.get("ff_gph"))
+        except (AttributeError, TypeError, ValueError):
             continue
-        if not np.isfinite(tit):
+        if tit is None and ff is None:
             continue
         gap = abs(float(rpm) - ref_rpm)
         if gap <= lim.ref_peak_rpm_tol and (best is None or gap < best[0]):
@@ -65,6 +69,18 @@ def reference_for(lim: Limits, rpm: float) -> tuple[int, dict] | None:
     if best is None:
         return None
     return best[1], best[2]
+
+
+def _num(v) -> float | None:
+    if v is None:
+        return None
+    x = float(v)
+    return x if np.isfinite(x) else None
+
+
+def is_provisional(entry: dict) -> bool:
+    """An estimate (``provisional``) or an entry with no measured peak TIT."""
+    return bool(entry.get("provisional")) or _num(entry.get("tit_f")) is None
 
 
 def find_sweeps(tr: Trace, rpm: float, *, rpm_tol: float = 60.0, window_s: float = 90.0, drop_f: float = 20.0) -> list[Sweep]:

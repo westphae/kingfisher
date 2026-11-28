@@ -364,8 +364,9 @@ class ReviewTests(unittest.TestCase):
         # No lean-find this flight is not held against it.
         self.assertEqual(_status(review, "lean_find"), "skip")
 
-        # 2500 RPM: no reference yet. The maximum TIT is not used as the peak.
-        review = review_trace(cruise(2500, 1506.0, 16.1), Limits())
+        # No reference for the RPM: skipped. The maximum TIT is not used as the peak.
+        only_2300 = Limits(ref_peaks={"2300": dict(Limits().ref_peaks["2300"])})
+        review = review_trace(cruise(2500, 1506.0, 16.1), only_2300)
         self.assertEqual(_status(review, "cruise_mixture"), "skip")
         self.assertIn("no reference peak for 2500 RPM", _check(review, "cruise_mixture")["observed"])
         self.assertEqual(_status(review, "cruise_redbox"), "skip")
@@ -375,6 +376,39 @@ class ReviewTests(unittest.TestCase):
         review = review_trace(cruise(2500, 1506.0, 16.1), lim)
         self.assertEqual(_status(review, "cruise_mixture"), "pass")
         self.assertIn("74°F LOP", _check(review, "cruise_mixture")["observed"])
+
+    def test_provisional_2500_peak_scores_by_fuel_flow_and_never_fails(self):
+        def cruise(ff, tit=1500.0, hp=70.0):
+            n = int(8 * 60 / 2)
+            return _trace([(n, {"rpm": 2500, "map": 30.0, "ff": ff, "tit": tit, "gs": 150, "alt": 8000, "ias": 150})], hp=hp)
+
+        ref = Limits().ref_peaks["2500"]
+        self.assertTrue(ref["provisional"])
+        self.assertAlmostEqual(ref["ff_gph"], round(16.2 * 2500 / 2300, 1))
+        self.assertNotIn("tit_f", ref)
+
+        # 2.0 gph under 17.6 ≈ 64°F LOP: pass, labeled provisional.
+        review = review_trace(cruise(15.6), Limits())
+        mix = _check(review, "cruise_mixture")
+        self.assertEqual(mix["status"], "pass")
+        self.assertIn("provisional 2500 RPM peak 17.6 gph", mix["observed"])
+        self.assertIn("64°F LOP est.", mix["observed"])
+        self.assertEqual(_status(review, "cruise_redbox"), "pass")
+        self.assertTrue(review["metrics"]["cruise_ref_provisional"])
+        self.assertEqual(review["metrics"]["peak_tit_kind"], "provisional_ff")
+
+        # 1.5 gph under ≈ 48°F at 70%: inside the red box by estimate, but
+        # a provisional peak gives caution, not fail.
+        review = review_trace(cruise(16.1), Limits())
+        self.assertEqual(_status(review, "cruise_mixture"), "caution")
+        self.assertEqual(_status(review, "cruise_redbox"), "caution")
+        self.assertIn("provisional", _check(review, "cruise_redbox")["observed"])
+
+        # Rich of the estimate: caution, red box unknown, never fail.
+        review = review_trace(cruise(19.0), Limits())
+        self.assertEqual(_status(review, "cruise_mixture"), "caution")
+        self.assertEqual(_status(review, "cruise_redbox"), "skip")
+        self.assertNotIn("fail", {c["status"] for c in review["checks"] if c["id"] in {"cruise_mixture", "cruise_redbox"}})
 
     def test_limits_json_ref_peaks_merge_over_defaults(self):
         import json
@@ -389,6 +423,9 @@ class ReviewTests(unittest.TestCase):
             lim = load_limits(path)
         self.assertEqual(sorted(lim.ref_peaks), ["2300", "2500"])
         self.assertEqual(lim.ref_peaks["2300"]["tit_f"], 1541.0)
+        # A recorded 2500 peak replaces the provisional estimate outright.
+        self.assertEqual(lim.ref_peaks["2500"]["tit_f"], 1580)
+        self.assertNotIn("provisional", lim.ref_peaks["2500"])
 
     def test_derive_reference_from_slow_sweeps(self):
         from analysis.engine.peak import derive_reference
