@@ -43,9 +43,15 @@ EDM-900/930/960 family (JPI's USB stick file, which EZTrends opens).
    the signs from bits 0 and 3), one delta byte per set control bit, and a
    checksum byte. A valid record sums to 0 mod 256.
 3. Running totals start at 240, except the high byte of a 16-bit pair and
-   percent power, which start at 0. The first non-zero delta establishes
+   percent power, which start at 0. A 16-bit step is one signed number,
+   `±(hi << 8 | lo)`, with the low byte's sign. The RPM high byte (index
+   42) has a sign bit of its own that the EDM-930 leaves clear on a falling
+   step; reading it as +256 left RPM after landing 512–1,024 too high on
+   flight 340 (11/27/26). libjpiedm combines the pair the same way. The first non-zero delta establishes
    the reading. Fuel flow, fuel used, MAP, volts, and amps are tenths when
-   the fuel unit is gallons. MAP is inches of mercury. Engine temperatures
+   the fuel unit is gallons. MAP is inches of mercury. Fuel pressure
+   (index 69, `fuel_press_psi`) is tenths of psi from the 240 seed: about
+   3 psi at idle, 23–26 psi at full-rich takeoff, 10 psi lean at cruise. Engine temperatures
    follow the `$C` unit flag (`egt1_f` or `egt1_c`, and the same for CHT,
    TIT, oil temp, CDT, IAT, OAT).
 
@@ -100,6 +106,20 @@ so that cross-check did not close. On the 930 download the same `/10`
 counter tracked integrated fuel flow within about a gallon on the flights
 whose totalizer was not reset. Amps use the tenths scale; on this download
 they sit within a few amps of zero.
+
+TIT1 is the low byte at index 6 plus the high byte at 54, seeded like an
+EGT (240 and 0). libjpiedm seeds TIT at 0, so its TIT reads 240°F lower.
+The 240 seed is the one that fits the engine: on 11/27/26 Kingfisher's
+cruise TIT (1,495–1,515°F) sits a few degrees above the hottest EGT and
+takeoff TIT (about 1,255°F) is inside the AFMS 1,250–1,320 band. With
+the 0 seed, cruise TIT would be about 230°F below every EGT and takeoff
+TIT about 1,015°F. Kingfisher keeps 240.
+
+`DECODER_VERSION` in `parse.py` names the decode. When it changes, the
+next `jpi-auto` reopens every DB that holds a merged capture or that was
+refused on the GPS track, refits it, and rewrites `jpi_edm930`. Other DBs
+keep their skip. `jpi_edm930_decoder` in `metadata` and `decoder` in each
+captures-JSON entry record the version that wrote the rows.
 
 ## Alignment
 

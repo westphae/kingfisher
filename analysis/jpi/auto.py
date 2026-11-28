@@ -24,7 +24,7 @@ from pathlib import Path
 
 from analysis.jpi.align import DEFAULT_WINDOW_S, AlignResult, _db_span, _jpi_track, align_flight, flight_unix
 from analysis.jpi.duplicates import fingerprint_conn, flags_from_fingerprints
-from analysis.jpi.parse import Download, Flight, ParseError, parse_file
+from analysis.jpi.parse import DECODER_VERSION, Download, Flight, ParseError, parse_file
 from analysis.jpi.store import Capture, read_kept_rows, write_captures
 
 _SUFFIXES = {".jpi", ".dat", ".csv", ".txt"}
@@ -74,8 +74,9 @@ def run_auto(
     for row in ledger.get("attempts") or []:
         if row.get("db") and "recorder has this session open" not in (row.get("reason") or ""):
             considered.add(row["db"])
+    pending = _decoder_pending(ledger)
     to_open, skipped_unchanged = _partition_dbs(
-        selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered
+        selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered, pending
     )
     extra = ""
     if skipped_live:
@@ -131,6 +132,10 @@ def run_auto(
             _record(ledger, _attempt(now, db.name, status="error", reason=str(exc)))
             print(f"  {db.name}: error {exc}")
             fp, span = None, None
+        else:
+            if db.name in pending:
+                pending.discard(db.name)
+                ledger["decoder_pending"] = sorted(pending)
         st = db.stat()
         row = {"name": db.name, "mtime_ns": st.st_mtime_ns, "size": st.st_size}
         if span is not None:
@@ -363,7 +368,13 @@ def _fit_group(group, conn, stored, window_s, db_name) -> list[tuple[dict, Fligh
     for item, flight in group:
         cid = f"{item['name']}#{flight.flight_id}"
         prev = stored.get(cid) if isinstance(stored, dict) else None
-        if prev and prev.get("sha256") and prev.get("sha256") == item["sha256"] and prev.get("offset_s") is not None:
+        if (
+            prev
+            and prev.get("sha256")
+            and prev.get("sha256") == item["sha256"]
+            and prev.get("offset_s") is not None
+            and _decoder_ok(prev)
+        ):
             result = _result_from_stored(prev)
             shared = bool(prev.get("shared"))
             out.append((item, flight, result, shared))
@@ -458,7 +469,15 @@ def _rank(row) -> tuple:
 
 def _stored_sha_ok(stored: dict, item: dict, flight: Flight) -> bool:
     cap = stored.get(f"{item['name']}#{flight.flight_id}")
-    return bool(cap) and cap.get("sha256") == item["sha256"]
+    return bool(cap) and cap.get("sha256") == item["sha256"] and _decoder_ok(cap)
+
+
+def _decoder_ok(cap: dict) -> bool:
+    """A capture written before ``decoder`` was stored is version 1."""
+    try:
+        return int(cap.get("decoder") or 1) == DECODER_VERSION
+    except (TypeError, ValueError):
+        return False
 
 
 def _candidates(downloads, span, window_s, only) -> list[tuple[dict, Flight]]:
@@ -629,7 +648,32 @@ def _span_overlaps_changed(span: tuple[float, float], changed_spans: list[dict],
     return False
 
 
-def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered=None):
+def _decoder_pending(ledger: dict) -> set[str]:
+    """DBs to reopen once after ``DECODER_VERSION`` changes.
+
+    The same file bytes decode differently, so a stored capture is refitted
+    and rewritten, and a pair refused on the GPS track is tried again. Other
+    DBs keep their skip. The list survives a partial run (``--limit``, a live
+    session) and shrinks as each DB is opened.
+    """
+    if int(ledger.get("decoder_version") or 1) != DECODER_VERSION:
+        names = set()
+        for row in ledger.get("attempts") or []:
+            db = row.get("db")
+            if not db:
+                continue
+            status = row.get("status")
+            reason = row.get("reason") or ""
+            if status == "applied" or (status == "skipped" and "already merged" in reason):
+                names.add(db)
+            elif status == "refused" and "GPS median error" in reason:
+                names.add(db)
+        ledger["decoder_version"] = DECODER_VERSION
+        ledger["decoder_pending"] = sorted(names)
+    return set(ledger.get("decoder_pending") or [])
+
+
+def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, updated_unix, considered=None, pending=None):
     """Split selected DBs into those that need opening and those that do not."""
     changed_spans = [s for item in files if not item.get("reused") for s in (item.get("spans") or [])]
     # If a file changed but we have no spans yet, we cannot rule any DB out.
@@ -641,6 +685,9 @@ def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, up
     skipped = []
     for db in selected:
         prev = prev_dbs.get(db.name)
+        if pending and db.name in pending:
+            to_open.append(db)
+            continue
         if not _db_unchanged(db, prev, updated_unix, considered):
             to_open.append(db)
             continue

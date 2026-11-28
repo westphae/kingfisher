@@ -56,6 +56,13 @@ _GPS_HANDSHAKE = 100
 # Above Bonanza Vne (~196 kt). A real fix can be sparse; the limit is speed.
 _GPS_MAX_SPEED_MPS = 130.0
 _SEED = 240
+# Bump when a change here alters decoded values or GPS tracks of a file whose
+# bytes did not change. ``jpi-auto`` re-fits and rewrites stored captures
+# that were decoded by an older version.
+#   1: original decoder
+#   2: 16-bit high byte takes the low byte's sign (RPM after landing read
+#      +256 per glitch); fuel pressure (index 69)
+DECODER_VERSION = 2
 
 # (stem, lo index, hi index or None, kind)
 # kind: temp, oat, psi, scaled10, fuel, rpm, hp, amps, alt
@@ -86,8 +93,12 @@ _SENSORS: tuple[tuple[str, int, int | None, str], ...] = (
     ("map", 40, None, "scaled10"),
     ("rpm", 41, 42, "rpm"),
     ("amps", 64, None, "amps"),
+    ("fuel_press", 69, None, "fp"),
     ("alt", 83, None, "alt"),
 )
+
+# (lo index, hi index) of every 16-bit running total.
+_PAIRS = tuple((lo, hi) for _stem, lo, hi, _kind in _SENSORS if hi is not None)
 
 _PREFERRED = (
     "rpm",
@@ -127,6 +138,7 @@ _PREFERRED = (
     "oil_temp_f",
     "oil_temp_c",
     "oil_press_psi",
+    "fuel_press_psi",
     "oat_f",
     "oat_c",
     "cdt_f",
@@ -620,7 +632,26 @@ def _resync(blob: bytes, pos: int) -> int | None:
     return None
 
 
+def _pair_signs(deltas: dict[int, tuple[int, int]]) -> dict[int, tuple[int, int]]:
+    """A 16-bit delta is one signed number: ``±(hi << 8 | lo)``.
+
+    The high byte's own sign bit is not the sign of the step. RPM (41/42)
+    sits in one control byte with a separate sign bit for the high byte,
+    and the EDM-930 leaves that bit clear on a falling step. Applying the
+    high byte as +256 when the low byte is negative left post-landing RPM
+    256 too high per glitch (+512 and +1024 on flight 340). EGT/TIT high
+    bytes already borrow the low byte's sign, so this changes only RPM.
+    libjpiedm combines the pair the same way.
+    """
+    out = dict(deltas)
+    for lo, hi in _PAIRS:
+        if hi in out and lo in out:
+            out[hi] = (out[hi][0], out[lo][1])
+    return out
+
+
 def _apply(acc: list[int | None], deltas: dict[int, tuple[int, int]]) -> None:
+    deltas = _pair_signs(deltas)
     for index, (raw, sign) in deltas.items():
         if index in (_GPS_LAT_LO, _GPS_LON_LO, _GPS_LAT_HI, _GPS_LON_HI):
             continue
@@ -717,6 +748,8 @@ def _name_table(engine_unit: str, oat_unit: str, fuel_unit: int) -> dict[int, tu
             name = f"oat_{ou}"
         elif kind == "psi":
             name = "oil_press_psi"
+        elif kind == "fp":
+            name = "fuel_press_psi"
         elif kind == "scaled10" and stem == "map":
             name = "map_inhg"
         elif kind == "scaled10":
@@ -762,7 +795,7 @@ def _sample_values(
         if raw is None:
             continue
         name, kind = names[lo]
-        if kind in ("scaled10", "fuel", "amps") and (kind != "fuel" or fuel_unit == 0):
+        if kind in ("scaled10", "fuel", "amps", "fp") and (kind != "fuel" or fuel_unit == 0):
             values[name] = raw / 10.0
         elif kind == "fuel":
             values[name] = float(raw)
@@ -795,6 +828,8 @@ _CSV_ALIASES = {
     "fuelused": "fuel_used_gal",
     "oilp": "oil_press_psi",
     "oilpr": "oil_press_psi",
+    "fp": "fuel_press_psi",
+    "fuelp": "fuel_press_psi",
     "volt": "volts",
     "volts": "volts",
     "bat": "volts",

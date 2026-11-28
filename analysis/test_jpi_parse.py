@@ -248,6 +248,48 @@ class GpsQuirkTests(unittest.TestCase):
         )
 
 
+class SixteenBitSignTests(unittest.TestCase):
+    """RPM high byte carries no sign of its own; the low byte's sign wins."""
+
+    def _flight(self, records):
+        blob = encode_download([(11, START, 2, records, 0, 0)])
+        return parse_bytes(blob, "rpm-sign.jpi").flights[0]
+
+    def test_falling_rpm_with_high_byte_steps_down(self):
+        # 240+16 + 6*256 = 1792. Then lo -102 (sign set) with hi 1 (sign
+        # clear) is -(1<<8 | 102) = -358, as on flight 340 after landing.
+        # The old decoder added +256 and subtracted 102 (1946).
+        flight = self._flight(
+            [
+                encode_record({41: 16, 42: 6}),
+                encode_record({41: -102, 42: 1}),
+            ]
+        )
+        self.assertEqual(flight.samples[0].values["rpm"], 1792.0)
+        self.assertEqual(flight.samples[1].values["rpm"], 1792.0 - 358.0)
+
+    def test_rising_rpm_with_high_byte_still_steps_up(self):
+        flight = self._flight(
+            [
+                encode_record({41: 16, 42: 4}),
+                encode_record({41: 71, 42: 1}),
+            ]
+        )
+        self.assertEqual(flight.samples[1].values["rpm"], 1280.0 + 327.0)
+
+
+class FuelPressureTests(unittest.TestCase):
+    def test_fuel_pressure_is_tenths_from_the_240_seed(self):
+        # Index 69, seed 240, tenths of psi: 240-206 = 34 -> 3.4 psi.
+        blob = encode_download(
+            [(12, START, 2, [encode_record({41: 16, 69: -206}), encode_record({69: 200})], 0, 0)]
+        )
+        flight = parse_bytes(blob, "fp.jpi").flights[0]
+        self.assertIn("fuel_press_psi", flight.channels)
+        self.assertAlmostEqual(flight.samples[0].values["fuel_press_psi"], 3.4)
+        self.assertAlmostEqual(flight.samples[1].values["fuel_press_psi"], 23.4)
+
+
 class RealDownloadTests(unittest.TestCase):
     """Optional. Set JPI_SAMPLE to a protocol-2 .JPI the pilot dropped locally."""
 

@@ -422,6 +422,44 @@ class IncrementalTests(unittest.TestCase):
             self.assertTrue(skipped)
             self.assertGreaterEqual(skipped[0]["count"], 1)
 
+    def test_decoder_bump_refits_merged_db_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flights = root / "flights"
+            raw = root / "raw"
+            flights.mkdir()
+            raw.mkdir()
+            db = flights / "flight.db"
+            other = flights / "other.db"
+            _db(db)
+            _db(other, start=datetime(2024, 7, 1, 17, 55, tzinfo=timezone.utc))
+            _csv(raw / "U240601.JPI", "one")
+            ledger = root / "ingest.json"
+            with mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            # Same file bytes, newer decoder: the merged DB is refitted and
+            # rewritten once. The DB with no JPI stays skipped.
+            with (
+                mock.patch("analysis.jpi.auto.DECODER_VERSION", 99),
+                mock.patch("analysis.jpi.store.DECODER_VERSION", 99),
+                mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()) as fit,
+                mock.patch("analysis.jpi.auto._one_db", wraps=__import__("analysis.jpi.auto", fromlist=["_one_db"])._one_db) as opened,
+            ):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+                self.assertEqual(fit.call_count, 1)
+                self.assertEqual([c.args[0].name for c in opened.call_args_list], ["flight.db"])
+                conn = sqlite3.connect(db)
+                dec = conn.execute(
+                    "SELECT value FROM metadata WHERE key='jpi_edm930_decoder'"
+                ).fetchone()[0]
+                conn.close()
+                self.assertEqual(dec, "99")
+                data = json.loads(ledger.read_text())
+                self.assertEqual(data["decoder_version"], 99)
+                self.assertEqual(data["decoder_pending"], [])
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+                self.assertEqual(fit.call_count, 1)
+
     def test_changed_jpi_opens_only_overlapping_db(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

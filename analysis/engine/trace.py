@@ -50,6 +50,8 @@ class Trace:
     jpi_flight_id: int | None = None
     capture_id: np.ndarray | None = None
     segment: np.ndarray | None = None
+    # EDM fuel pressure, psi. None when the download did not record it.
+    fp: np.ndarray | None = None
 
     def slice(self, idx: np.ndarray) -> "Trace":
         """Rows of one capture, for phase logic that must not cross a gap."""
@@ -82,6 +84,7 @@ class Trace:
             hp_pct=cut(self.hp_pct),
             jpi_flight_id=self.jpi_flight_id,
             capture_id=cap,
+            fp=cut(self.fp),
         )
 
     @property
@@ -229,6 +232,7 @@ def from_columns(
     hp_pct,
     jpi_flight_id: int | None = None,
     capture_id: np.ndarray | None = None,
+    fp=None,
 ) -> Trace:
     ias = None if ias_kt is None else np.asarray(ias_kt, dtype=np.float64)
     gs = None if gs_kt is None else np.asarray(gs_kt, dtype=np.float64)
@@ -256,7 +260,15 @@ def from_columns(
         jpi_flight_id=jpi_flight_id,
         capture_id=None if capture_id is None else np.asarray(capture_id, dtype=object),
         segment=segment_ids(np.asarray(t, dtype=np.float64), None if capture_id is None else np.asarray(capture_id, dtype=object)),
+        fp=_usable(fp),
     )
+
+
+def _usable(arr) -> np.ndarray | None:
+    if arr is None:
+        return None
+    out = np.asarray(arr, dtype=np.float64)
+    return out if np.isfinite(out).any() else None
 
 
 def segment_parts(segment: np.ndarray | None) -> list[np.ndarray] | None:
@@ -313,6 +325,7 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
         "oil_temp_f",
         "oil_temp_c",
         "oil_press_psi",
+        "fuel_press_psi",
         "oat_c",
         "oat_f",
         "hp_pct",
@@ -346,6 +359,7 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
     egt = _bank(rows, idx, "egt")
     cht = _bank(rows, idx, "cht")
     hp = _col(rows, idx["hp_pct"]) if "hp_pct" in idx else None
+    fp = _col(rows, idx["fuel_press_psi"]) if "fuel_press_psi" in idx else None
 
     alt_ft = None
     alt_source = None
@@ -437,6 +451,7 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
             if "capture_id" in idx
             else None
         ),
+        fp=fp,
     )
 
 
@@ -501,4 +516,5 @@ def from_flight(flight: Flight, session: str) -> Trace | None:
         gs_source="jpi lat/lon" if gs is not None else None,
         hp_pct=hp if np.isfinite(hp).any() else None,
         jpi_flight_id=flight.flight_id,
+        fp=series("fuel_press_psi"),
     )

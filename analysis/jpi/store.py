@@ -17,7 +17,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from analysis.jpi.align import AlignResult, flight_unix
-from analysis.jpi.parse import Flight
+from analysis.jpi.parse import DECODER_VERSION, Flight
 
 TABLE = "jpi_edm930"
 META_PREFIX = "jpi_edm930_"
@@ -239,6 +239,7 @@ def _write_meta(conn, captures: list[Capture], keep: list[dict]) -> None:
             }
         )
     ids = [d["id"] for d in described]
+    pairs["jpi_edm930_decoder"] = str(DECODER_VERSION)
     pairs["jpi_edm930_captures"] = str(len(ids))
     pairs["jpi_edm930_capture_ids"] = ",".join(ids)
     pairs["jpi_edm930_captures_json"] = json.dumps(described, separators=(",", ":"))
@@ -262,6 +263,7 @@ def _capture_json(cap: Capture) -> dict:
         "residual": None if result.residual != result.residual else result.residual,
         "residual_unit": result.residual_unit,
         "shared": bool(cap.shared),
+        "decoder": DECODER_VERSION,
     }
 
 
