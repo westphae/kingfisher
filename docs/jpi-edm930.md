@@ -61,10 +61,17 @@ same rule. `lat_deg` / `lon_deg` come from the header plus later deltas of
 1/6000 degree (about 19 m of latitude, about 16 m of longitude). A header
 position that never moves is stored and is not used as an alignment track.
 
-Two GPS patterns are not motion. A step of exactly ±100 counts on both
-axes at once is the init mark and is not applied; on a real EDM-930 it
-showed up once near the start of several flights and the later fixes did
-not cancel it. A sample whose step from the last published fix is faster
+A step of exactly ±100 counts on both axes at once, while the running
+total is still at the header fix, is the GPS init mark. It is the offset
+from the header position to the real one and applies to the whole flight,
+so it is added once and the rows before it are moved by the same amount.
+libjpiedm does the same. Until decoder version 3 Kingfisher dropped it,
+which left the track 1.6–1.9 km off: flight 341 (11/27/26) was refused at
+a 1.7 km median error and fits at 24 m with it applied, and several
+earlier flights were refused or merged at the wrong offset. A ±100/±100
+step after the track has moved, or a second one, is not applied.
+
+A sample whose step from the last published fix is faster
 than 250 kt is omitted from `lat_deg`/`lon_deg`. The running total is
 kept, so the next plausible fix is still on the track. That is what a
 high byte of 0xFF does: one sample about 1,200 km away, cancelled by the

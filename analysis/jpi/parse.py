@@ -62,7 +62,8 @@ _SEED = 240
 #   1: original decoder
 #   2: 16-bit high byte takes the low byte's sign (RPM after landing read
 #      +256 per glitch); fuel pressure (index 69)
-DECODER_VERSION = 2
+#   3: GPS init mark (±100/±100 at start) applied to the header position
+DECODER_VERSION = 3
 
 # (stem, lo index, hi index or None, kind)
 # kind: temp, oat, psi, scaled10, fuel, rpm, hp, amps, alt
@@ -502,6 +503,8 @@ def _parse_flight(
     last_fix: tuple[float, float, datetime] | None = None
     if header_lat is not None:
         last_fix = (header_lat, header_lon, clock - timedelta(seconds=interval))
+    gps_init_done = False
+    gps_init_units: tuple[int, int] | None = None
     while pos + 6 <= len(blob):
         rec = _try_record(blob, pos)
         if rec is None:
@@ -525,12 +528,21 @@ def _parse_flight(
             # follows every sample. No filler rows are invented.
             t += timedelta(seconds=repeat * interval)
         _apply(acc, deltas)
-        gps_lat_units, gps_lon_units, moved = _apply_gps(
-            gps_lat_units, gps_lon_units, deltas
+        gps_lat_units, gps_lon_units, moved, init = _apply_gps(
+            gps_lat_units,
+            gps_lon_units,
+            deltas,
+            init_open=header_lat is not None and not gps_init_done,
         )
         gps_moved = gps_moved or moved
         values = _sample_values(acc, names, fuel_unit)
         lat, lon = _gps_degrees(lat_raw, lon_raw, gps_lat_units, gps_lon_units)
+        if init:
+            gps_init_done = True
+            gps_init_units = (gps_lat_units, gps_lon_units)
+            # The fix before the mark was the header position; the mark says
+            # where that actually was. Restart the speed budget from here.
+            last_fix = (lat, lon, t)
         if lat is not None:
             if _gps_step_ok(last_fix, lat, lon, t):
                 values["lat_deg"] = lat
@@ -549,6 +561,17 @@ def _parse_flight(
         t += timedelta(seconds=interval)
         pos = next_pos
 
+    if gps_init_units is not None:
+        # Rows before the init mark held the header position. Move them by
+        # the same offset so the ramp is where the rest of the track says.
+        fixed_lat, fixed_lon = _gps_degrees(lat_raw, lon_raw, *gps_init_units)
+        for sample in samples:
+            v = sample.values
+            if v.get("lat_deg") == header_lat and v.get("lon_deg") == header_lon:
+                v["lat_deg"] = fixed_lat
+                v["lon_deg"] = fixed_lon
+            elif v.get("lat_deg") == fixed_lat and v.get("lon_deg") == fixed_lon:
+                break
     channels = _channels_present(samples)
     if not gps_moved and "lat_deg" in channels:
         warnings.append(
@@ -683,14 +706,25 @@ def _apply_gps(
     lat_units: int,
     lon_units: int,
     deltas: dict[int, tuple[int, int]],
-) -> tuple[int, int, bool]:
+    *,
+    init_open: bool = False,
+) -> tuple[int, int, bool, bool]:
+    """Return (lat, lon, moved, init).
+
+    At GPS start the EDM-930 steps both axes by exactly 100 counts (about
+    1.6–1.9 km) while the running total is still at the header fix. That is
+    the offset from the header position to the real one, and it applies to
+    the whole flight: N456T 11/27/26 flight 341 sat 1.6 km S and 0.6 km W of
+    the Stratux track until it was applied. libjpiedm does the same (once,
+    from the baseline, only when the header has a position). A ±100/±100 step
+    anywhere else is ignored.
+    """
     dlat = _signed_gps_delta(deltas, _GPS_LAT_LO, _GPS_LAT_HI)
     dlon = _signed_gps_delta(deltas, _GPS_LON_LO, _GPS_LON_HI)
-    # Seen at GPS start on a real EDM-930: both axes step by exactly 100
-    # counts (about 1.6–1.9 km) and the following fixes do not cancel it.
-    # Applying it shifts the whole track by that amount. It is the init mark.
     if abs(dlat) == _GPS_HANDSHAKE and abs(dlon) == _GPS_HANDSHAKE:
-        return lat_units, lon_units, False
+        if init_open and lat_units == 0 and lon_units == 0:
+            return dlat, dlon, False, True
+        return lat_units, lon_units, False, False
     moved = False
     if dlat:
         lat_units += dlat
@@ -698,7 +732,7 @@ def _apply_gps(
     if dlon:
         lon_units += dlon
         moved = True
-    return lat_units, lon_units, moved
+    return lat_units, lon_units, moved, False
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

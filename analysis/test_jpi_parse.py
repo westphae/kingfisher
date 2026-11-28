@@ -202,18 +202,43 @@ class GpsQuirkTests(unittest.TestCase):
         )
         return parse_bytes(blob, "gps-quirk.jpi").flights[0]
 
-    def test_handshake_100_counts_is_not_applied(self):
+    def test_init_mark_offsets_the_header_position(self):
         flight = self._one(
             [
+                encode_record({41: 16}),
                 encode_record({87: 100, 86: -100}),
                 encode_record({87: 30, 86: -12}),
             ]
         )
-        first, second = flight.samples
-        self.assertAlmostEqual(first.values["lat_deg"], 180000 / 6000.0)
-        self.assertAlmostEqual(first.values["lon_deg"], -600000 / 6000.0)
-        self.assertAlmostEqual(second.values["lat_deg"], (180000 + 30) / 6000.0)
-        self.assertAlmostEqual(second.values["lon_deg"], (-600000 - 12) / 6000.0)
+        before, mark, after = flight.samples
+        # The row before the mark held the header fix and moves with it.
+        self.assertAlmostEqual(before.values["lat_deg"], (180000 + 100) / 6000.0)
+        self.assertAlmostEqual(before.values["lon_deg"], (-600000 - 100) / 6000.0)
+        self.assertAlmostEqual(mark.values["lat_deg"], (180000 + 100) / 6000.0)
+        self.assertAlmostEqual(after.values["lat_deg"], (180000 + 130) / 6000.0)
+        self.assertAlmostEqual(after.values["lon_deg"], (-600000 - 112) / 6000.0)
+        self.assertFalse(any("omitted" in w for w in flight.warnings))
+
+    def test_second_100_step_is_not_applied(self):
+        flight = self._one(
+            [
+                encode_record({87: 100, 86: -100}),
+                encode_record({87: 5}),
+                encode_record({87: 100, 86: 100}),
+            ]
+        )
+        self.assertAlmostEqual(flight.samples[2].values["lat_deg"], (180000 + 105) / 6000.0)
+        self.assertAlmostEqual(flight.samples[2].values["lon_deg"], (-600000 - 100) / 6000.0)
+
+    def test_100_step_after_motion_is_not_applied(self):
+        flight = self._one(
+            [
+                encode_record({87: 30, 86: -12}),
+                encode_record({87: 100, 86: -100}),
+            ]
+        )
+        self.assertAlmostEqual(flight.samples[1].values["lat_deg"], (180000 + 30) / 6000.0)
+        self.assertAlmostEqual(flight.samples[1].values["lon_deg"], (-600000 - 12) / 6000.0)
 
     def test_high_byte_ff_spike_is_omitted_and_track_continues(self):
         # Low 255 sign-negative with high 255 is -65535 counts (~1,200 km).
