@@ -159,7 +159,8 @@ the default path.
 `analysis-cache/engine/<session>.json` plus `summary.json` and `state.json`.
 A flight is recomputed when its database mtime or size changes, the limits
 fingerprint changes, or `REVIEWER_VERSION` in `analysis/engine/cache.py` is
-bumped. The hourly ingest uses `engine --changed`, which reuses cached
+bumped (version 2 on 11/28/26; the limits fingerprint changed in the same
+release, so the next run re-reviews every flight once). The hourly ingest uses `engine --changed`, which reuses cached
 reviews and finishes in seconds when nothing is new. `engine --all` ignores
 the cache and re-reviews every flight. The web response shifts event times
 with `clock_offsets` so a click lines up with the chart; the cache itself

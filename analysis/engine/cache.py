@@ -14,7 +14,12 @@ from analysis.engine.limits import Limits, limits_fingerprint
 
 # Bump this when review code changes so incremental runs recompute.
 # ``engine --all`` also forces a full re-review without a bump.
-REVIEWER_VERSION = "1"
+#   1: first scorecard
+#   2: 11/28/26 fixes from flights 340/341: boost needs a fuel-pressure step,
+#      takeoff FF table is a minimum, MAP > 32.0 redline, stored reference
+#      peak per RPM, level-off counted from the level-off, approach FF not
+#      scored, 1600 RPM mag check, runup not cruise, cooldown after landing.
+REVIEWER_VERSION = "2"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:
