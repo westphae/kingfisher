@@ -69,16 +69,22 @@ What that parse showed:
 - Eight flights have a usable track (about 60–950 km). Four do not: a
   frozen header, unsettled GPS, or a 2 km hop with two fixes. Those four
   must be refused.
-- GPS-init marks (±100 counts on both axes at once) and impossible steps
-  (>250 kt, including a 0xFF latitude glitch of about 1,200 km) are
-  dropped. Do not put those samples back.
+- Impossible GPS steps (>250 kt, including a 0xFF latitude glitch of
+  about 1,200 km) are dropped. Do not put those samples back.
+- The GPS-init mark (±100 counts on both axes at once, while the running
+  total is still at the header fix) is the offset from the header position
+  to the real one. It was dropped until decoder version 3 (11/28/26); that
+  left tracks 1.6–1.9 km off and refused flight 341. It is now applied once,
+  as libjpiedm does. A later ±100/±100 step is still ignored.
 - `fuel_used_gal` is the monitor counter / 10. It tracked integrated fuel
   flow within about a gallon except where the totalizer resets.
 
-Known leftover: two flights show a sustained RPM band above 2700 after a
-high-byte step. The scale formula was left unchanged because the other
-flights look normal. Investigate on the Pi against the real file before
-changing it.
+The RPM high byte (index 42) does not carry the sign of a falling step; a
+16-bit step is ±(hi << 8 | lo) with the low byte's sign (decoder version 2,
+11/28/26). Reading it as +256 is what put RPM 256–1,024 too high after a
+high-byte step (post-landing on flight 340). `DECODER_VERSION` in
+`analysis/jpi/parse.py` names the decode; bumping it makes `jpi-auto` refit
+stored captures once.
 
 ## Next task on the Pi
 

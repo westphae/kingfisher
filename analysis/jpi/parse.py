@@ -21,8 +21,10 @@ protocol-2 download (EDM-830, the same record family the EDM-930 writes):
 * Fuel flow, fuel used, manifold pressure, and volts are stored in tenths
   when ``$F`` fuel unit is 0 (US gallons). GPS lat/lon in the header are
   signed int32 counts of 1/6000 degree. Later records add the same units.
-  A step of exactly ±100 counts on both axes at once is the GPS-init mark
-  and is not applied. A sample whose step from the last published fix
+  A step of exactly ±100 counts on both axes at once, while the total is
+  still at the header fix, is the GPS-init mark: the offset from the header
+  position to the real one, applied once to the whole flight. A sample
+  whose step from the last published fix
   exceeds 250 kt is omitted (the running total is kept, so the next
   plausible fix is still on the track).
 
@@ -51,7 +53,8 @@ _GPS_LON_LO = 86
 _GPS_LAT_HI = 82
 _GPS_LON_HI = 81
 _GPS_SCALE = 6000.0
-# Both axes stepping by exactly 100 counts is the GPS-init mark, not motion.
+# Both axes stepping by exactly 100 counts is the GPS-init mark: a position
+# correction at GPS start, not motion.
 _GPS_HANDSHAKE = 100
 # Above Bonanza Vne (~196 kt). A real fix can be sparse; the limit is speed.
 _GPS_MAX_SPEED_MPS = 130.0
