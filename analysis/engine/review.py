@@ -1335,9 +1335,16 @@ def _shutdown(tr, lim, spans, checks, events) -> None:
             ground[seg.i0:seg.i1] = True
     if tr.gs_kt is not None:
         ground = ground & (np.isnan(tr.gs_kt) | (tr.gs_kt < 30))
+    # Only ground running after the last landing counts. The takeoff power-up
+    # (or the runup) is followed by flight, not by a shutdown: on 340 and 341
+    # (11/27/26) it was the only ground sample over 1600 RPM once post-landing
+    # RPM decoded correctly, and the whole taxi-in read as a 130 s "cooldown".
+    landings = [s for s in spans if s.name == "landing"]
+    if landings:
+        ground[: landings[-1].i0] = False
     high = ground & (tr.rpm >= lim.high_power_ground_rpm)
     if not high.any():
-        _add(checks, "cooldown", "shutdown", "Turbo cooldown", "skip", "no high-power taxi", f"{lim.cooldown_min_s:.0f}–{lim.cooldown_max_s:.0f}s at idle afterward")
+        _add(checks, "cooldown", "shutdown", "Turbo cooldown", "skip", "no high-power taxi after landing", f"{lim.cooldown_min_s:.0f}–{lim.cooldown_max_s:.0f}s at idle afterward")
         return
     # Find an idle stretch after the last high-power ground sample.
     last_high = int(np.flatnonzero(high)[-1])

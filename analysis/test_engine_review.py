@@ -229,6 +229,27 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("cruise", labels[:first_to])
         self.assertNotIn("climb", labels[:first_to])
 
+    def test_takeoff_power_up_is_not_a_high_power_taxi(self):
+        # Flight 340 shape: the only ground sample over 1600 RPM is the
+        # power-up at the start of the roll; taxi-in at 1000-1150 RPM.
+        tr = _textbook()
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "cooldown"), "skip")
+        self.assertIn("after landing", _check(review, "cooldown")["observed"])
+
+    def test_high_power_taxi_after_landing_is_scored(self):
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4.0, gs=5, alt=300, ias=0),
+            _seg(40, rpm=2700, map=29.6, ff=35.0, tit=1280, gs=60, alt=450, ias=80, oil_t=160),
+            _seg(300, rpm=2500, map=29.5, ff=16.0, tit=1460, gs=150, alt=4000, ias=150),
+            _seg(90, rpm=1400, map=15, ff=10.0, tit=1300, gs=70, alt=400, ias=70),
+            _seg(30, rpm=1800, map=16, ff=7.0, tit=1100, gs=10, alt=300, ias=0),
+            _seg(16, rpm=1000, map=12, ff=3.0, tit=900, gs=0, alt=300, ias=0),
+            _seg(20, rpm=0, map=0, ff=0, tit=800, gs=0, alt=300, ias=0),
+        ])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "cooldown"), "pass", _check(review, "cooldown"))
+
     def test_boost_steps_and_vapor(self):
         n = 40
         ff = np.full(n, 16.0)
