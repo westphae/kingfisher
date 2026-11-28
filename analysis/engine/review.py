@@ -327,16 +327,15 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
     cold = np.isfinite(oil_t) and oil_t < lim.takeoff_cold_oil_f
     if not np.isfinite(mp_max):
         map_status = "skip"
-    elif mp_max > lim.takeoff_map_red_inhg + 0.05:
+    elif mp_max > lim.takeoff_map_red_inhg:
+        # 32.0 in Hg is a hard redline: any sample over it fails, cold oil or not.
         map_status = "fail"
     elif mp_max <= lim.takeoff_map_normal_inhg + 0.2:
         map_status = "pass"
-    elif cold and seconds_high <= lim.takeoff_cold_map_max_s and mp_max <= lim.takeoff_map_yellow_inhg + 0.05:
+    elif cold and seconds_high <= lim.takeoff_cold_map_max_s:
         map_status = "pass"
-    elif mp_max <= lim.takeoff_map_yellow_inhg + 0.05:
-        map_status = "caution"
     else:
-        map_status = "fail"
+        map_status = "caution"
     cold_txt = f", oil {oil_t:.0f}°F" if np.isfinite(oil_t) else ""
     _add(
         checks,
@@ -345,11 +344,11 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         "Takeoff MAP",
         map_status,
         f"max {fmt_num(mp_max, 1, 'in Hg')}{cold_txt}, {seconds_high:.0f}s above 29.6",
-        f"normal full throttle {lim.takeoff_map_normal_inhg:.1f}; yellow to {lim.takeoff_map_yellow_inhg:.1f}; red {lim.takeoff_map_red_inhg:.1f}",
-        "30–32 in Hg is acceptable briefly with cold oil. With the EDM as primary, 29.6–32.0 is yellow and 32.0 is red.",
+        f"normal full throttle {lim.takeoff_map_normal_inhg:.1f}; yellow to {lim.takeoff_map_yellow_inhg:.1f}; over {lim.takeoff_map_red_inhg:.1f} is a hard redline",
+        "30–32 in Hg is acceptable briefly with cold oil. With the EDM as primary, 29.6–32.0 is yellow; anything over 32.0 fails.",
     )
     if map_status in {"fail", "caution"}:
-        _ev(events, tr, seg.i0, map_status, "takeoff_map", f"Takeoff MAP {mp_max:.1f} in Hg", ["map_inhg", "oil_temp_f", "rpm"])
+        _ev(events, tr, seg.i0, map_status, "takeoff_map", f"Takeoff MAP {mp_max:.1f} in Hg" + (" over the 32.0 redline" if map_status == "fail" else ""), ["map_inhg", "oil_temp_f", "rpm"])
     metrics["takeoff_map"] = None if not np.isfinite(mp_max) else round(mp_max, 2)
 
     if not np.isfinite(oil_t):

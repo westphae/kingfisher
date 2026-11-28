@@ -49,7 +49,8 @@ Defaults are AFMS Rev K where the supplement states a number:
   the EDM's, which reads warm after a ground run.
 - Takeoff TIT 1250–1320°F. Climb TIT 1260–1310°F. TIT redline 1650°F.
 - Full-throttle MAP 29.6 in Hg. With the EDM as primary, yellow runs to
-  32.0 and red is 32.0. 30–32 is accepted briefly with oil under 170°F.
+  32.0 and anything over 32.0 on takeoff is a hard redline (fail, cold oil
+  or not). 30–32 is accepted briefly with oil under 170°F.
 - Climb 2700 RPM (2650 is the noise-abatement set), wide-open throttle,
   full rich about 35 gph, hottest CHT under 380°F. 410°F is the review's
   fail below the 460°F redline. Climb IAS 115–120 KIAS when IAS is usable.

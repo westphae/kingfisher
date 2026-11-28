@@ -133,6 +133,21 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(_status(review, "takeoff_ff"), "fail")
         self.assertIn("33", _check(review, "takeoff_ff")["limit"])
 
+    def test_takeoff_map_over_32_is_a_hard_redline(self):
+        def run(mp, oil):
+            tr = _trace([
+                _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0),
+                _seg(40, rpm=2690, map=mp, ff=36, tit=1260, gs=60, alt=500, ias=80, oil_t=oil),
+                _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140),
+            ])
+            return _status(review_trace(tr, Limits()), "takeoff_map")
+
+        self.assertEqual(run(32.1, 140), "fail")
+        self.assertEqual(run(32.1, 200), "fail")
+        self.assertEqual(run(32.0, 200), "caution")
+        self.assertEqual(run(31.0, 140), "pass")
+        self.assertEqual(run(29.6, 200), "pass")
+
     def test_rich_cold_takeoff_passes(self):
         # Flight 341: 42 gph at a heat-soaked EDM OAT. The table is a floor.
         for oat_c, ff in ((-5, 42.0), (20, 42.0), (35, 36.0), (30, 33.6)):
