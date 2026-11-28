@@ -68,6 +68,14 @@ fail at 410°F, a missing mag check as a caution, taxi lean at 6 gph, and
 vapor residual at 0.35 gph. The other inferred sizes stay as coded: boost
 steps from the 11/11 ground test (LO about +0.5 gph and +20°F EGT, HI
 about +3.5 gph, +60°F EGT, +0.2 in Hg) and the LO-lowers-fuel-flow anomaly.
+A fuel-flow step is only the pump when the EDM fuel pressure steps up with
+it, by at least 0.5 psi (`boost_fp_step_psi`). On 11/11 HI took fuel
+pressure from 10.8 to 11.8 psi; LO did not move it, so with fuel pressure
+recorded a LO selection is not inferred. Without a fuel-pressure channel a
+step is listed as unconfirmed and never fails a check; a HI-sized step on
+the takeoff roll is "unknown" (skip). A high takeoff fuel flow is not boost
+by itself: 340 and 341 (11/27/26) ran 41–42 gph with fuel pressure rising
+with it from the start of the roll and no step.
 LO is expected above 5,000 ft density altitude and HI above 10,000. Density
 altitude is estimated from the altitude source plus OAT. A missing mag check
 on a flight that had a takeoff is a caution, not a failed drop.

@@ -98,6 +98,10 @@ class Limits:
     boost_lo_drop_egt_min_f: float = 15.0
     boost_hi_ff_gph: float = 3.5
     boost_hi_ff_lo: float = 2.0
+    # A fuel-flow step only counts as the pump when the EDM fuel pressure
+    # steps up with it. 11/11/26: HI took FP 10.8 -> 11.8 psi; LO did not
+    # move FP. With no FP channel the step is reported as unconfirmed.
+    boost_fp_step_psi: float = 0.5
     boost_hi_ff_hi: float = 6.0
     boost_hi_egt_f: float = 60.0
     boost_hi_egt_min_f: float = 30.0

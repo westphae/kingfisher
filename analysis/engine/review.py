@@ -375,23 +375,28 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
     if oil_status in {"fail", "caution"}:
         _ev(events, tr, seg.i0, oil_status, "takeoff_oil", f"Takeoff oil {oil_t:.0f}°F", ["oil_temp_f", "oil_press_psi"])
 
-    # HI boost on the takeoff roll: a ~3.5 gph step, or a median already over 36.5.
+    # HI boost on the takeoff roll: a ~3.5 gph step with a fuel-pressure step.
+    # A high takeoff fuel flow by itself is the mixture, not the pump.
     mask = np.zeros(tr.n, dtype=bool)
     mask[sl] = True
     steps = find_boost_steps(tr, mask, lim)
     hi = [s for s in steps if s.kind == "hi"]
-    if hi or (np.isfinite(med_ff) and med_ff > lim.takeoff_ff_hi_boost_gph):
+    hi_sure = [s for s in hi if s.confirmed]
+    at = seg.i0
+    if hi_sure:
         boost_status = "fail"
-        if hi:
-            obs = f"HI-sized step {hi[0].d_ff:+.1f} gph, EGT {hi[0].d_egt:+.0f}°F"
-            at = hi[0].i
-        else:
-            obs = f"median {med_ff:.1f} gph"
-            at = seg.i0
+        obs = f"HI-sized step {hi_sure[0].d_ff:+.1f} gph, FP {hi_sure[0].d_fp:+.1f} psi, EGT {hi_sure[0].d_egt:+.0f}°F"
+        at = hi_sure[0].i
+    elif hi:
+        boost_status = "skip"
+        obs = f"unknown: HI-sized fuel-flow step {hi[0].d_ff:+.1f} gph, no fuel pressure to confirm it"
+        at = hi[0].i
+    elif tr.fp is None:
+        boost_status = "pass"
+        obs = "no HI-sized fuel-flow step (no fuel pressure recorded)"
     else:
         boost_status = "pass"
-        obs = "no HI-sized fuel-flow step"
-        at = seg.i0
+        obs = "no HI-sized fuel-flow and fuel-pressure step"
     _add(
         checks,
         "takeoff_boost",
@@ -400,7 +405,7 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         boost_status,
         obs,
         "HI boost is forbidden on takeoff; LO is for density altitude above 5,000 ft",
-        "Inferred from fuel flow. TAT: HI on takeoff can flood the engine.",
+        "Inferred from a fuel-flow step with a fuel-pressure step. A high takeoff fuel flow alone is not boost. TAT: HI on takeoff can flood the engine.",
     )
     if boost_status == "fail":
         _ev(events, tr, at, "fail", "takeoff_hi_boost", "Inferred HI boost on takeoff", ["fuel_flow_gph", "egt1_f", "map_inhg"])
@@ -588,7 +593,10 @@ def _climb_boost_vapor(tr, lim, segs, checks, events, metrics) -> None:
     mask = np.zeros(tr.n, dtype=bool)
     for seg in segs:
         mask[seg.i0 : seg.i1] = True
-    steps = find_boost_steps(tr, mask, lim)
+    found = find_boost_steps(tr, mask, lim)
+    # Without fuel pressure a step is a guess; list it, never score it.
+    steps = [s for s in found if s.confirmed is not False and s.confirmed is not None]
+    unsure = [s for s in found if s.confirmed is None]
     vapor = find_vapor(tr, mask, lim)
     for step in steps:
         _ev(
@@ -611,13 +619,16 @@ def _climb_boost_vapor(tr, lim, segs, checks, events, metrics) -> None:
     else:
         status = "pass"
     obs = _boost_obs(steps, vapor)
+    if unsure:
+        extra = "; ".join(_boost_text(u) + " (unconfirmed: no fuel pressure)" for u in unsure)
+        obs = extra if obs == "no boost step inferred" else obs + "; " + extra
     _add(
         checks,
         "climb_vapor",
         "climb",
         "Climb vapor",
         "caution" if vapor else "pass",
-        obs if vapor else "no fuel-flow wiggle, sag, or unexplained TIT rise",
+        _boost_obs([], vapor) if vapor else "no fuel-flow wiggle, sag, or unexplained TIT rise",
         "steady fuel flow at steady RPM and MAP",
         "Wiggle is the residual around a 30 s median, so a smooth lean is not a wiggle.",
     )

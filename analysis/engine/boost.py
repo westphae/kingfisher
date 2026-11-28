@@ -7,6 +7,11 @@ as the scale: LO is about +0.5 gph and +20°F EGT, HI is about +3.5 gph,
 flow going down instead of up.
 
 A smooth mixture pull (many gph over a few seconds) is not a boost step.
+Neither is a fuel-flow step without a fuel-pressure step: when the EDM
+records fuel pressure, a candidate needs FP to rise by
+``boost_fp_step_psi`` (HI took FP up 1 psi on 11/11). Without an FP
+channel the candidate is kept but marked unconfirmed, and callers never
+fail a flight on it.
 """
 
 from __future__ import annotations
@@ -27,6 +32,9 @@ class BoostStep:
     d_ff: float
     d_egt: float
     d_map: float
+    # True: fuel pressure stepped up with it. None: no FP channel to check.
+    confirmed: bool | None = None
+    d_fp: float = float("nan")
 
 
 @dataclass
@@ -59,6 +67,7 @@ def find_boost_steps(tr: Trace, mask: np.ndarray, lim: Limits) -> list[BoostStep
     egt = rolling_median(egt_mean(tr), 3)
     rpm = rolling_median(tr.rpm, 3)
     mp = rolling_median(tr.map_inhg, 3)
+    fp = tr.fp if tr.fp is not None and np.isfinite(tr.fp).any() else None
     # Samples to look ahead: about 4–8 s.
     hop = max(2, int(round(6.0 / max(tr.dt_s, 0.5))))
     hold = max(3, int(round(10.0 / max(tr.dt_s, 0.5))))
@@ -108,7 +117,21 @@ def find_boost_steps(tr: Trace, mask: np.ndarray, lim: Limits) -> list[BoostStep
         if kind is None:
             i += 1
             continue
-        steps.append(BoostStep(kind=kind, i=i, d_ff=d_ff, d_egt=d_egt, d_map=d_map))
+        confirmed = None
+        d_fp = float("nan")
+        if fp is not None:
+            before = fp[max(0, i - hop) : i + 1]
+            after = fp[j : min(n, j + hold)]
+            if np.isfinite(before).any() and np.isfinite(after).any():
+                d_fp = float(np.nanmax(after) - np.nanmedian(before))
+            if not (np.isfinite(d_fp) and d_fp >= lim.boost_fp_step_psi):
+                # Fuel flow moved and fuel pressure did not: mixture, not pump.
+                i += 1
+                continue
+            confirmed = True
+        steps.append(
+            BoostStep(kind=kind, i=i, d_ff=d_ff, d_egt=d_egt, d_map=d_map, confirmed=confirmed, d_fp=d_fp)
+        )
         i = j + hold
     return steps
 

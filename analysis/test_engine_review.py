@@ -185,6 +185,66 @@ class ReviewTests(unittest.TestCase):
         vapor = find_vapor(tr3, np.ones(n, dtype=bool), Limits())
         self.assertTrue(any(v.kind == "wiggle" for v in vapor), vapor)
 
+    def test_boost_step_needs_a_fuel_pressure_step(self):
+        n = 40
+
+        def hi_step():
+            ff = np.full(n, 14.1)
+            egt = np.full((n, 6), 1400.0)
+            ff[20:] = 17.6
+            egt[20:, :] = 1460.0
+            return _trace([(n, {"rpm": 2300, "ff": ff, "map": 29.8, "gs": 140, "alt": 8000, "egt": egt})])
+
+        # 11/11/26 HI check: fuel pressure 10.8 -> 11.8 psi with the step.
+        tr = hi_step()
+        tr.fp = np.full(n, 10.8)
+        tr.fp[20:] = 11.8
+        steps = find_boost_steps(tr, np.ones(n, dtype=bool), Limits())
+        self.assertEqual([s.kind for s in steps], ["hi"])
+        self.assertTrue(steps[0].confirmed)
+        self.assertAlmostEqual(steps[0].d_fp, 1.0)
+
+        # Same fuel-flow step, flat fuel pressure: the mixture, not the pump.
+        tr = hi_step()
+        tr.fp = np.full(n, 10.8)
+        self.assertEqual(find_boost_steps(tr, np.ones(n, dtype=bool), Limits()), [])
+
+        # No fuel-pressure channel: kept, unconfirmed.
+        tr = hi_step()
+        steps = find_boost_steps(tr, np.ones(n, dtype=bool), Limits())
+        self.assertEqual([(s.kind, s.confirmed) for s in steps], [("hi", None)])
+
+    def test_rich_takeoff_is_not_hi_boost(self):
+        # Flight 340/341: 41-42 gph all through the roll, fuel pressure
+        # rising with it from the start. No step, so no boost.
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0, oat=20),
+            _seg(40, rpm=2690, map=29.6, ff=41.0, tit=1260, gs=60, alt=500, ias=80, oat=20, oil_t=150),
+            _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140, oat=20),
+        ])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "takeoff_boost"), "pass")
+        tr.fp = np.where(tr.ff > 30, 23.4, 10.0)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "takeoff_boost"), "pass")
+
+    def test_takeoff_step_without_fuel_pressure_is_unknown(self):
+        ff = np.full(30, 35.0)
+        ff[15:] = 38.5
+        egt = np.full((30, 6), 1300.0)
+        egt[15:, :] = 1360.0
+        tr = _trace([
+            _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0, oat=20),
+            (30, {"rpm": 2690, "map": 29.6, "ff": ff, "egt": egt, "tit": 1260, "gs": 60, "alt": 500, "ias": 80, "oat": 20, "oil_t": 150}),
+            _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140, oat=20),
+        ])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "takeoff_boost"), "skip")
+        self.assertIn("unknown", _check(review, "takeoff_boost")["observed"])
+        tr.fp = np.where(tr.ff > 36, 26.0, np.where(tr.ff > 30, 24.0, 4.0))
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "takeoff_boost"), "fail")
+
     def test_red_box_and_cht3(self):
         # 20°F LOP at 75% power is inside the red box.
         n = int(8 * 60 / 2)
