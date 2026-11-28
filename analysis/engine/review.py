@@ -1271,7 +1271,7 @@ def _landing(tr, lim, spans, checks, events, metrics) -> None:
     land = [s for s in spans if s.name == "landing"]
     cruise = [s for s in spans if s.name == "cruise" and s.duration_s >= 60]
     if not land:
-        _add(checks, "landing_ff", "landing", "Approach fuel flow", "skip", "no landing segment", "1–2 gph above cruise")
+        _add(checks, "landing_ff", "landing", "Approach fuel flow", "skip", "no landing segment", "not scored")
         _add(checks, "taxi_after", "taxi", "Taxi leaning after landing", "skip", "no landing", f"under {lim.taxi_lean_ff_gph:.0f} gph")
         return
     seg = land[-1]
@@ -1286,20 +1286,16 @@ def _landing(tr, lim, spans, checks, events, metrics) -> None:
         airborne = ~np.isfinite(gs) | (gs >= 40.0)
     ff = tr.ff[seg.i0:seg.i1][airborne]
     med = nan_median(ff)
-    if cruise_ff is None or not np.isfinite(med):
+    # TAT: keep the cruise lean-of-peak mixture through the approach; the
+    # go-around is mixture, prop, throttle forward. A lean approach is the
+    # procedure, so this line is information, never a caution.
+    limit = "not scored: the cruise LOP mixture is kept on the approach (go-around: mixture, prop, throttle full)"
+    if not np.isfinite(med):
         status = "skip"
-        obs = "no cruise fuel flow to compare" if cruise_ff is None else "no approach fuel flow"
-        limit = "1–2 gph above the cruise fuel flow"
+        obs = "no approach fuel flow"
     else:
-        target_lo = cruise_ff + lim.approach_ff_above_cruise_lo
-        target_hi = cruise_ff + lim.approach_ff_above_cruise_hi
-        obs = f"{med:.1f} gph, cruise was {cruise_ff:.1f} (target {target_lo:.1f}–{target_hi:.1f})"
-        limit = "1–2 gph above cruise"
-        if target_lo - 1.0 <= med <= target_hi + 1.0:
-            status = "pass"
-        else:
-            status = "caution"
-            _ev(events, tr, seg.i0, "caution", "landing_ff", f"Approach fuel flow {med:.1f} gph vs cruise {cruise_ff:.1f}", ["fuel_flow_gph", "rpm"])
+        status = "pass"
+        obs = f"{med:.1f} gph" + (f", cruise was {cruise_ff:.1f}" if cruise_ff is not None and np.isfinite(cruise_ff) else "")
     _add(checks, "landing_ff", "landing", "Approach fuel flow", status, obs, limit)
     # After touchdown: ground samples to the end, or the following taxi span.
     after = np.arange(seg.i1, tr.n)

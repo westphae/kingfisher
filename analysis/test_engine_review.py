@@ -367,6 +367,14 @@ class ReviewTests(unittest.TestCase):
         self.assertLessEqual(hold, 70)
         self.assertEqual(_status(review, "level_off"), "pass")
 
+    def test_lean_approach_is_not_flagged(self):
+        tr = _textbook()
+        land = tr.ff == 18.0  # the textbook approach segment
+        tr.ff[land] = 10.8  # flight 341: cruise LOP mixture kept on the approach
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "landing_ff"), "pass")
+        self.assertFalse(any(e["code"] == "landing_ff" for e in review["events"]))
+
     def test_raw_jpi_without_ias_skips_the_speed_check(self):
         tr = _textbook()
         tr.ias_kt = None

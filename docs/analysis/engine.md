@@ -99,8 +99,11 @@ also be typed by hand: `ref_peaks` in `limits.json` is merged over the
 defaults, for example `{"ref_peaks": {"2500": {"tit_f": 1580, "ff_gph":
 18.5, "source": "11/30/26 lean find"}}}`. A new entry changes the limits
 fingerprint, so the next engine run re-reviews every flight.
-- Descent keeps CHT at or above 240°F. Approach fuel flow is 1–2 gph above
-  cruise. After a high-power taxi, idle 10–20 seconds before shutdown.
+- Descent keeps CHT at or above 240°F. Approach fuel flow is reported, not
+  scored: TAT guidance keeps the cruise lean-of-peak mixture through the
+  approach (go-around: mixture, prop, throttle full), so a lean approach is
+  not a caution. After a high-power taxi, idle 10–20 seconds before
+  shutdown.
 - Oil pressure red below 10 and above 100, yellow 10–30, green to 60.
   Oil temperature red 240°F, green 100–240. The wastegate note is about
   45 psi to hold rated MAP up high.

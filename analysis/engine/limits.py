@@ -176,8 +176,6 @@ class Limits:
     descent_idle_max_s: float = 60.0
     descent_map_step_inhg: float = 5.0
     descent_tit_near_peak_f: float = 80.0
-    approach_ff_above_cruise_lo: float = 1.0
-    approach_ff_above_cruise_hi: float = 2.0
     cooldown_idle_lo_rpm: float = 800.0
     cooldown_idle_hi_rpm: float = 1300.0
     cooldown_min_s: float = 10.0
