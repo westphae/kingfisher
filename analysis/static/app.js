@@ -141,7 +141,7 @@
   function shown(s) {
     const q = searchEl.value.trim().toLowerCase();
     if (q) {
-      const blob = `${s.file} ${s.notes_preview || ""} ${s.notes || ""} ${s.class} ${s.route || ""} ${s.takeoff_ident || ""} ${s.landing_ident || ""}`.toLowerCase();
+      const blob = `${s.file} ${s.notes_preview || ""} ${s.notes || ""} ${s.class} ${s.route || ""} ${s.takeoff_ident || ""} ${s.landing_ident || ""} ${s.flight_id || ""} ${(s.jpi && s.jpi.flight_id) || ""}`.toLowerCase();
       if (!blob.includes(q)) return false;
     }
     if (filter === "all") return true;
