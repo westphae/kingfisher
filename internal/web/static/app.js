@@ -1772,15 +1772,24 @@ function fmtFlightWhen(startUtc) {
     `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}Z`;
 }
 
+function displayIdent(ident) {
+  const s = String(ident || "").toUpperCase();
+  return (s.length === 4 && s[0] === "K") ? s.slice(1) : s;
+}
+
 function flightRouteHTML(f) {
-  if (f.ground) return '<span class="ground">XXXX — ground session</span>';
+  if (f.ground) {
+    const id = displayIdent(f.takeoff?.ident || f.landing?.ident || "");
+    if (id) return `<span class="ground">${escapeHtml(id)} — ground session</span>`;
+    return '<span class="ground">ground session</span>';
+  }
   // "···" = data boundary (fix acquired after takeoff / recording stopped
   // before landing); "????" = genuinely no airport within range.
   const t = f.takeoff?.ident
-    ? escapeHtml(f.takeoff.ident)
+    ? escapeHtml(displayIdent(f.takeoff.ident))
     : (f.starts_airborne ? '<span class="dim" title="data begins airborne">···</span>' : '????');
   const l = f.landing?.ident
-    ? escapeHtml(f.landing.ident)
+    ? escapeHtml(displayIdent(f.landing.ident))
     : (f.ends_airborne ? '<span class="dim" title="data ends airborne">···</span>' : '????');
   const legs = f.legs > 1 ? ` <span class="dim">(${f.legs} legs)</span>` : '';
   return `${t} → ${l}${legs}`;

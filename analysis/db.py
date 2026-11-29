@@ -90,8 +90,42 @@ def howgozit_tables(tables: list[str]) -> list[str]:
     return [t for t in tables if t == "howgozit_log" or t.startswith("hgz_")]
 
 
+def weather_tables(tables: list[str]) -> list[str]:
+    """wx_* product tables, in a stable viewer order."""
+    order = (
+        "wx_sample",
+        "wx_model",
+        "wx_metar",
+        "wx_asos1min",
+        "wx_taf",
+        "wx_fd",
+    )
+    have = set(tables)
+    return [t for t in order if t in have] + [t for t in tables if t.startswith("wx_") and t not in order]
+
+
 def table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+
+
+# Time keys and text/id columns that are not y-axis series.
+_SKIP_PLOT = frozenset({
+    "ts_ns", "id", "raw", "station", "ftype", "product_id", "model", "cycle",
+    "altimeter_source", "sfc_station", "fd_station", "altimeter_station",
+})
+_SKIP_PLOT_TYPES = frozenset({"TEXT", "BLOB", "CLOB"})
+
+
+def plottable_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    """Numeric columns suitable as plot series (excludes ts_ns and text)."""
+    out = []
+    for _cid, name, typ, *_rest in conn.execute(f'PRAGMA table_info("{table}")'):
+        if name in _SKIP_PLOT or name.endswith("_unix") or name.endswith("_id"):
+            continue
+        if (typ or "").upper() in _SKIP_PLOT_TYPES:
+            continue
+        out.append(name)
+    return out
 
 
 def table_span(
@@ -135,3 +169,15 @@ def gps_speed_col(cols: list[str]) -> str | None:
         if c in cols:
             return c
     return None
+
+
+def gps_speed_to_kt(col: str, value: float) -> float:
+    """Convert a GPS speed column to knots.
+
+    ``gs``, ``speed``, and ``speed_mps`` are metres/second. Comparing those
+    raw values to a 40 kt flight threshold treats 40 m/s (78 kt) as the
+    cutoff and can classify real flights as taxi-only.
+    """
+    if col == "speed_kt":
+        return float(value)
+    return float(value) * 1.943844

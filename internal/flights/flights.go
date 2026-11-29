@@ -29,7 +29,7 @@ const (
 	takeoffSpeedMS  = 20.6 // 40 kt: sustained above → airborne
 	landingSpeedMS  = 10.3 // 20 kt: sustained below → on the ground (hysteresis)
 	sustainSec      = 10.0
-	airportRadiusKm = 5.0
+	airportRadiusKm = 7.408 // 4 nm
 )
 
 // AirportRef is a resolved takeoff/landing airport.
@@ -69,10 +69,15 @@ type Summary struct {
 	Recording bool   `json:"recording,omitempty"`
 }
 
+// Bump when airport radius, display lids, or ground-session labeling change
+// so size+mtime hits are not reused from the previous rule set.
+const summaryCacheVersion = 2
+
 type cacheEntry struct {
-	Size  int64   `json:"size"`
-	Mtime int64   `json:"mtime_unix"`
-	Sum   Summary `json:"summary"`
+	Version int     `json:"version"`
+	Size    int64   `json:"size"`
+	Mtime   int64   `json:"mtime_unix"`
+	Sum     Summary `json:"summary"`
 }
 
 // Manager owns the summary cache and serializes background scans.
@@ -143,7 +148,7 @@ func (m *Manager) List(activeBase string) (sums []Summary, scanning bool) {
 		if err != nil {
 			continue
 		}
-		if e, ok := m.cache[base]; ok && e.Size == fi.Size() && e.Mtime == fi.ModTime().Unix() {
+		if e, ok := m.cache[base]; ok && e.Version == summaryCacheVersion && e.Size == fi.Size() && e.Mtime == fi.ModTime().Unix() {
 			sums = append(sums, e.Sum)
 			continue
 		}
@@ -187,7 +192,7 @@ func (m *Manager) refreshAsync(activeBase string) {
 			}
 			m.mu.Lock()
 			e, ok := m.cache[base]
-			fresh := ok && e.Size == fi.Size() && e.Mtime == fi.ModTime().Unix()
+			fresh := ok && e.Version == summaryCacheVersion && e.Size == fi.Size() && e.Mtime == fi.ModTime().Unix()
 			m.mu.Unlock()
 			if fresh {
 				continue
@@ -198,7 +203,7 @@ func (m *Manager) refreshAsync(activeBase string) {
 			}
 			sum.Unsynced = FallbackNamed(base)
 			m.mu.Lock()
-			m.cache[base] = cacheEntry{Size: fi.Size(), Mtime: fi.ModTime().Unix(), Sum: sum}
+			m.cache[base] = cacheEntry{Version: summaryCacheVersion, Size: fi.Size(), Mtime: fi.ModTime().Unix(), Sum: sum}
 			m.saveCacheLocked()
 			m.mu.Unlock()
 			n++
@@ -329,21 +334,45 @@ func ScanDB(path string) (Summary, error) {
 			sum.EndsAirborne = bounds.endedAirborne
 			if !sum.StartsAirborne {
 				if ap, d, ok := airports.Nearest(first.startLat, first.startLon, airportRadiusKm); ok {
-					sum.Takeoff = &AirportRef{Ident: ap.Ident, Name: ap.Name, DistKm: d}
+					sum.Takeoff = &AirportRef{Ident: airports.DisplayIdent(ap.Ident), Name: ap.Name, DistKm: d}
 				}
 			}
 			if !sum.EndsAirborne {
 				if ap, d, ok := airports.Nearest(last.endLat, last.endLon, airportRadiusKm); ok {
-					sum.Landing = &AirportRef{Ident: ap.Ident, Name: ap.Name, DistKm: d}
+					sum.Landing = &AirportRef{Ident: airports.DisplayIdent(ap.Ident), Name: ap.Name, DistKm: d}
 				}
 			}
 		} else {
 			sum.Ground = true
+			labelGroundAirport(db, &sum)
 		}
 	} else {
 		sum.Ground = true // no usable gps stream — a home/bench session
+		labelGroundAirport(db, &sum)
 	}
 	return sum, nil
+}
+
+// labelGroundAirport sets takeoff and landing to the nearest field within
+// 4 nm of a parked/taxi session. Desk and home sessions stay unlabeled.
+func labelGroundAirport(db *sql.DB, sum *Summary) {
+	var lat, lon sql.NullFloat64
+	err := db.QueryRow(`
+		SELECT lat, lon FROM gps
+		WHERE fix >= 2 AND ABS(lat) > 0.01 AND ABS(lon) > 0.01
+		ORDER BY ts_ns LIMIT 1
+	`).Scan(&lat, &lon)
+	if err != nil || !lat.Valid || !lon.Valid {
+		return
+	}
+	ap, d, ok := airports.Nearest(lat.Float64, lon.Float64, airportRadiusKm)
+	if !ok {
+		return
+	}
+	ref := &AirportRef{Ident: airports.DisplayIdent(ap.Ident), Name: ap.Name, DistKm: d}
+	sum.Takeoff = ref
+	sum.Landing = ref
+}
 }
 
 // cleanEmptySidecars removes a DB's -wal/-shm when the -wal is absent or fully

@@ -22,6 +22,7 @@ from analysis.db import (
     CORE_POD,
     connect_ro,
     gps_speed_col,
+    gps_speed_to_kt,
     latest_expected_hz,
     list_tables,
     sensor_tables,
@@ -234,9 +235,7 @@ def _gps_coverage(conn: sqlite3.Connection) -> tuple[float | None, float, float,
         return None, 0.0, 0.0, 0.0, "unknown"
 
     ts = np.array([r[0] for r in rows], dtype=np.int64)
-    gs = np.array([float(r[1]) for r in rows], dtype=np.float64)
-    if scol == "speed_mps":
-        gs *= 1.94384
+    gs = np.array([gps_speed_to_kt(scol, float(r[1])) for r in rows], dtype=np.float64)
 
     max_gs = float(np.max(gs))
     moving = gs >= 5.0

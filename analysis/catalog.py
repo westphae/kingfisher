@@ -9,12 +9,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from analysis.airports import AIRPORTS_VERSION, detect_airports, route_label
 from analysis.classify import SessionClass, classify
 from analysis.db import (
     CORE_CABIN,
     CORE_POD,
     connect_ro,
     gps_speed_col,
+    gps_speed_to_kt,
     howgozit_tables,
     list_tables,
     sensor_tables,
@@ -36,6 +38,7 @@ class SessionEntry:
     aircraft: str | None = None
     gps_rows: int = 0
     max_gs: float | None = None
+    max_gs_unit: str | None = None
     sensors: list[str] = field(default_factory=list)
     missing_core_cabin: list[str] = field(default_factory=list)
     missing_core_pod: list[str] = field(default_factory=list)
@@ -48,6 +51,12 @@ class SessionEntry:
     sidecar: str | None = None
     notes_preview: str = ""
     tags: list[str] = field(default_factory=list)
+    takeoff_ident: str | None = None
+    landing_ident: str | None = None
+    takeoff_name: str | None = None
+    landing_name: str | None = None
+    route: str | None = None
+    airports_version: int | None = None
     error: str | None = None
     stamp: str | None = None
 
@@ -161,11 +170,8 @@ def inspect_db(db_path: Path) -> SessionEntry:
                 if scol and n:
                     mx = conn.execute(f'SELECT MAX("{scol}") FROM gps').fetchone()[0]
                     if mx is not None:
-                        # speed_mps → kt if clearly SI
-                        mx = float(mx)
-                        if scol == "speed_mps":
-                            mx *= 1.94384
-                        entry.max_gs = round(mx, 2)
+                        entry.max_gs = round(gps_speed_to_kt(scol, float(mx)), 2)
+                        entry.max_gs_unit = "kt"
 
         if tmin is not None and tmax is not None:
             entry.duration_h = round((tmax - tmin) / 1e9 / 3600.0, 3)
@@ -191,6 +197,7 @@ def inspect_db(db_path: Path) -> SessionEntry:
             sidecar_class=sidecar_class,
             tags=entry.tags,
         ).value
+        _apply_airports(entry, conn)
     except Exception as e:  # noqa: BLE001
         entry.error = str(e)
         entry.class_ = SessionClass.UNKNOWN.value
@@ -198,6 +205,77 @@ def inspect_db(db_path: Path) -> SessionEntry:
         conn.close()
     return entry
 
+
+
+def _apply_airports(entry: SessionEntry, conn: sqlite3.Connection) -> None:
+    ends = detect_airports(conn)
+    entry.takeoff_ident = ends.takeoff.lid if ends.takeoff else None
+    entry.landing_ident = ends.landing.lid if ends.landing else None
+    entry.takeoff_name = ends.takeoff.name if ends.takeoff else None
+    entry.landing_name = ends.landing.name if ends.landing else None
+    entry.route = route_label(ends)
+    entry.airports_version = AIRPORTS_VERSION
+
+
+
+def _refresh_airports_and_gs(entry: SessionEntry, conn: sqlite3.Connection) -> None:
+    """Fill takeoff/landing labels without re-opening IMU tables or reclassifying.
+
+    Class changes belong in inspect_db (new or changed DBs). A one-time
+    max_gs unit correction is a separate, targeted pass so a trusted
+    catalog class is not overwritten.
+    """
+    tables = list_tables(conn)
+    if "gps" not in tables:
+        entry.airports_version = AIRPORTS_VERSION
+        return
+    cols = table_columns(conn, "gps")
+    scol = gps_speed_col(cols)
+    if scol:
+        mx = conn.execute(f'SELECT MAX("{scol}") FROM gps').fetchone()[0]
+        if mx is not None:
+            entry.max_gs = round(gps_speed_to_kt(scol, float(mx)), 2)
+            entry.max_gs_unit = "kt"
+    _apply_airports(entry, conn)
+
+
+def needs_airport_refresh(prev: dict) -> bool:
+    """Reused catalog rows from before airport labels or the max_gs unit fix."""
+    if int(prev.get("airports_version") or 0) != AIRPORTS_VERSION:
+        return True
+    if "route" not in prev and "takeoff_ident" not in prev:
+        return True
+    if prev.get("max_gs") is not None and prev.get("max_gs_unit") != "kt":
+        return True
+    return False
+
+
+def refresh_motion_classes(entries: list[SessionEntry]) -> int:
+    """Reclassify from corrected knot speeds, honoring sidecar class overrides.
+
+    Used once after the max_gs unit fix to catch flights previously stored
+    as taxi_only because m/s values were compared to a 40 kt threshold.
+    """
+    n = 0
+    for entry in entries:
+        sidecar_class = None
+        if entry.path:
+            sc = load_sidecar(Path(entry.path))
+            if sc:
+                sidecar_class = sc.overrides.get("class")
+        if sidecar_class:
+            continue
+        new = classify(
+            size_mb=entry.size_mb,
+            duration_h=entry.duration_h,
+            max_gs=entry.max_gs,
+            sidecar_class=None,
+            tags=entry.tags,
+        ).value
+        if new != entry.class_:
+            entry.class_ = new
+            n += 1
+    return n
 
 def scan_flights_dir(flights_dir: Path) -> list[SessionEntry]:
     dbs = sorted(flights_dir.glob("*.db"))
@@ -235,7 +313,7 @@ def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry
         except ValueError:
             gen_ts = None
     entries: list[SessionEntry] = []
-    stats = {"n_dbs": 0, "n_inspected": 0, "n_reused": 0, "n_live": 0}
+    stats = {"n_dbs": 0, "n_inspected": 0, "n_reused": 0, "n_airports": 0, "n_live": 0}
     paths = sorted(flights_dir.glob("*.db"))
     live = _live_names(paths)
     for path in paths:
@@ -250,9 +328,24 @@ def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry
             prev.get("stamp") == stamp
             or (not prev.get("stamp") and gen_ts is not None and st.st_mtime <= gen_ts)
         )
-        if reuse:
+        if reuse and not (needs_airport_refresh(prev) and path.name not in live):
             entries.append(_entry_from_json(prev, stamp))
             stats["n_reused"] += 1
+            continue
+        if reuse and needs_airport_refresh(prev) and path.name not in live:
+            # Stamp matches, but airport labels / kt conversion need a cheap
+            # GPS pass. Avoid a full IMU inspect.
+            entry = _entry_from_json(prev, stamp)
+            try:
+                conn = connect_ro(path)
+                try:
+                    _refresh_airports_and_gs(entry, conn)
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                pass
+            entries.append(entry)
+            stats["n_airports"] += 1
             continue
         if path.name in live:
             stats["n_live"] += 1

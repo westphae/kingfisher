@@ -86,6 +86,14 @@ func distKm(lat1, lon1, lat2, lon2 float64) float64 {
 // Nearest returns the closest airport to (lat, lon) within maxKm, or ok=false
 // if none qualifies. A linear scan over ~49k entries takes ~1 ms — fine for
 // the two lookups per flight the scanner needs.
+// DisplayIdent is the FAA-style lid for US fields (KT74 → T74, KCXO → CXO).
+func DisplayIdent(ident string) string {
+	if len(ident) == 4 && ident[0] == 'K' {
+		return ident[1:]
+	}
+	return ident
+}
+
 func Nearest(lat, lon, maxKm float64) (ap Airport, dKm float64, ok bool) {
 	list, err := load()
 	if err != nil {

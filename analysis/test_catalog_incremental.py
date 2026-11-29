@@ -98,5 +98,20 @@ class CatalogIncrementalTest(unittest.TestCase):
         self.assertEqual(st["n_live"], 1)
 
 
+    def test_gs_mps_stored_as_knots(self) -> None:
+        path = self.flights / "c.db"
+        conn = __import__("sqlite3").connect(path)
+        conn.execute("CREATE TABLE gps (ts_ns INTEGER, gs REAL, lat REAL, lon REAL, fix INTEGER)")
+        t0 = 1_764_000_000 * 10**9
+        # 60 m/s = 116.63 kt, well above the 40 kt flight threshold.
+        conn.execute("INSERT INTO gps VALUES (?,?,?,?,?)", (t0, 60.0, 30.3518, -95.4145, 2))
+        conn.commit()
+        conn.close()
+        entry = catalog.inspect_db(path)
+        self.assertAlmostEqual(entry.max_gs, 60.0 * 1.943844, places=2)
+        self.assertEqual(entry.max_gs_unit, "kt")
+        self.assertEqual(entry.class_, "flight")
+
+
 if __name__ == "__main__":
     unittest.main()

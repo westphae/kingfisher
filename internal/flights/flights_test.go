@@ -75,11 +75,11 @@ func TestScanDBFlight(t *testing.T) {
 	if sum.Legs != 1 {
 		t.Errorf("legs = %d, want 1", sum.Legs)
 	}
-	if sum.Takeoff == nil || sum.Takeoff.Ident != "KTKI" {
-		t.Errorf("takeoff = %+v, want KTKI", sum.Takeoff)
+	if sum.Takeoff == nil || sum.Takeoff.Ident != "TKI" {
+		t.Errorf("takeoff = %+v, want TKI", sum.Takeoff)
 	}
-	if sum.Landing == nil || sum.Landing.Ident != "KADS" {
-		t.Errorf("landing = %+v, want KADS", sum.Landing)
+	if sum.Landing == nil || sum.Landing.Ident != "ADS" {
+		t.Errorf("landing = %+v, want ADS", sum.Landing)
 	}
 	if sum.AirborneS < 300 || sum.AirborneS > 420 {
 		t.Errorf("airborne = %.0fs, want ~360", sum.AirborneS)
@@ -106,8 +106,11 @@ func TestScanDBGroundSession(t *testing.T) {
 	if !sum.Ground || sum.Legs != 0 {
 		t.Errorf("ground=%v legs=%d, want ground session", sum.Ground, sum.Legs)
 	}
-	if sum.Takeoff != nil || sum.Landing != nil {
-		t.Errorf("ground session has airports: %+v %+v", sum.Takeoff, sum.Landing)
+	if sum.Takeoff == nil || sum.Takeoff.Ident != "TKI" {
+		t.Errorf("ground takeoff = %+v, want TKI (parked at the field)", sum.Takeoff)
+	}
+	if sum.Landing == nil || sum.Landing.Ident != "TKI" {
+		t.Errorf("ground landing = %+v, want TKI", sum.Landing)
 	}
 }
 
