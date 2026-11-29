@@ -47,8 +47,11 @@ html, body {
 }
 
 /* Stale: a value that hasn't updated in a while. Dimmed and de-saturated so
- * the eye picks it up as "not now" without removing the value entirely. */
-.kf-stale {
+ * the eye picks it up as "not now" without removing the value entirely.
+ * Absent: hardware is missing (e.g. X1200 unplugged) but the recorder still
+ * publishes "not OK" samples, so staleness alone would not grey the tile. */
+.kf-stale,
+.kf-absent {
   opacity: var(--stale-opacity);
   color: var(--stale-color);
 }
@@ -841,6 +844,16 @@ body.shutting-down::after {
 
 .ovValCal {
   color: var(--fg);
+  font-weight: 600;
+}
+
+/* UPS Gauge / PLD: only the OK state is bold; a failed flag stays dim. */
+.ovCellOff .ovHdr,
+.ovCellOff .ovVal {
+  font-weight: 400;
+  color: var(--dim);
+}
+.ovCellOk .ovVal {
   font-weight: 600;
 }
 

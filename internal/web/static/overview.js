@@ -61,8 +61,12 @@ const KFOverview = (function () {
             `<span class="ovVal ovValCal" title="calibrated">${escapeHtml(calText)}</span>` +
             `</span>`;
         } else {
+          const cellCls = (typeof KFDisplay !== 'undefined' && KFDisplay.overviewCellClass)
+            ? KFDisplay.overviewCellClass(device, c.key, vals[c.key], vals)
+            : '';
+          const cellExtra = cellCls ? ' ' + cellCls : '';
           cells +=
-            `<span class="ovCell">` +
+            `<span class="ovCell${cellExtra}">` +
             `<span class="ovHdr">${escapeHtml(c.header)}</span>` +
             `<span class="ovVal">${escapeHtml(rawText)}</span>` +
             `</span>`;
@@ -81,8 +85,12 @@ const KFOverview = (function () {
     }
     const displayName = KFDisplay.overviewDeviceName(device);
     const locBadge = loc ? `<span class="ovLoc">${escapeHtml(loc)}</span>` : '';
+    const blockExtra = (typeof KFDisplay !== 'undefined' && KFDisplay.overviewBlockClass)
+      ? KFDisplay.overviewBlockClass(device, vals)
+      : '';
+    const blockCls = ['ovBlock', blockExtra].filter(Boolean).join(' ');
     return (
-      `<article class="ovBlock" data-device="${escapeHtml(device)}" tabindex="0" role="button">` +
+      `<article class="${blockCls}" data-device="${escapeHtml(device)}" tabindex="0" role="button">` +
       `<div class="ovBlockHead"><span class="ovName" title="${escapeHtml(device)}">${escapeHtml(displayName)}</span>${locBadge}</div>` +
       `<div class="ovBlockBody">${subHtml}</div></article>`
     );

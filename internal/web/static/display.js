@@ -87,6 +87,11 @@ const KFDisplay = (function () {
 
   const BQ27441_HIDDEN = new Set(['battery_gauge_learned']);
 
+  const UPS_SORT = [
+    'voltage_v', 'soc_pct', 'ac_ok', 'on_battery_s', 'time_remaining_s',
+    'gauge_ok', 'pld_ok',
+  ];
+
   const NO_SMOOTH_CHANNELS = new Set([
     'fix_time_unix_s',
     'fix',
@@ -100,6 +105,8 @@ const KFDisplay = (function () {
     'undervolt_now', 'throttled_now', 'freq_capped_now', 'soft_temp_now',
     'undervolt_since_boot', 'throttled_since_boot', 'freq_capped_since_boot', 'soft_temp_since_boot',
     'throttled_bits', 'goroutines', 'uptime_s',
+    // UPS discrete / duration flags
+    'gauge_ok', 'pld_ok', 'ac_ok', 'on_battery_s', 'time_remaining_s',
   ]);
 
   const SMOOTH_GROUP_LABELS = {
@@ -644,6 +651,24 @@ const KFDisplay = (function () {
     // IMU device tabs use pattern rules; explicit entries for temp only
     icm20948: { temp_c: CHANNEL_SPECS.temp_c, temp: CHANNEL_SPECS.temp },
     icm45686: { temp_c: CHANNEL_SPECS.temp_c, temp: CHANNEL_SPECS.temp },
+    ups: {
+      voltage_v: { label: 'Voltage', fmt(v) { return `${fmtNum(v, 3)} V`; } },
+      soc_pct: { label: 'State of charge', fmt(v) { return `${fmtNum(v, 1)}%`; } },
+      ac_ok: { label: 'AC', fmt(v) { return Number(v) >= 1 ? 'external' : 'battery'; } },
+      gauge_ok: { label: 'Gauge', fmt: fmtOkFlag },
+      pld_ok: { label: 'PLD', fmt: fmtOkFlag },
+      on_battery_s: { label: 'On battery', fmt(v) { return fmtUptime(v); } },
+      time_remaining_s: {
+        label: 'Time remaining',
+        fmt(v) {
+          const sec = Number(v);
+          if (!Number.isFinite(sec) || sec < 0) return '—';
+          if (sec >= 3600) return `${fmtNum(sec / 3600, 1)} h`;
+          if (sec >= 60) return `${fmtNum(sec / 60, 0)} min`;
+          return `${fmtNum(sec, 0)} s`;
+        },
+      },
+    },
     system: {
       supply_v: { label: 'Supply (5V rail)', fmt(v) { return `${fmtNum(v, 2)} V`; } },
       core_v: { label: 'Core voltage', fmt(v) { return `${fmtNum(v, 3)} V`; } },
@@ -680,6 +705,7 @@ const KFDisplay = (function () {
 
   function fmtFlagNow(v) { return Number(v) >= 1 ? '⚠ active' : 'OK'; }
   function fmtFlagSticky(v) { return Number(v) >= 1 ? '⚠ occurred' : 'clear'; }
+  function fmtOkFlag(v) { return Number(v) >= 1 ? 'OK' : '—'; }
   function fmtMB(v) {
     const n = Number(v);
     if (!Number.isFinite(n)) return String(v);
@@ -909,6 +935,7 @@ const KFDisplay = (function () {
     if (device === 'compass') return sortWithOrder(keys, COMPASS_SORT);
     if (device === 'press_alt') return sortWithOrder(keys, PRESS_ALT_SORT);
     if (device === 'system') return sortWithOrder(keys, SYSTEM_SORT);
+    if (device === 'ups') return sortWithOrder(keys, UPS_SORT);
     const podOrder = POD_DEVICE_SORT[device];
     if (podOrder) return sortWithOrder(keys, podOrder);
     if (isIMUDevice(device) || hasIMUChannels(keys)) {
@@ -1020,6 +1047,17 @@ const KFDisplay = (function () {
         cell(keys, values, 'battery_voltage_v', 'V'),
         cell(keys, values, 'battery_soc_pct', 'SOC'),
         cell(keys, values, 'battery_time_remain_s', 'Rem'),
+      ]));
+    } else if (device === 'ups') {
+      subRows.push(row('', [
+        cell(keys, values, 'voltage_v', 'V'),
+        cell(keys, values, 'soc_pct', 'SOC'),
+        cell(keys, values, 'ac_ok', 'AC'),
+      ]));
+      subRows.push(row('', [
+        cell(keys, values, 'gauge_ok', 'Gauge'),
+        cell(keys, values, 'pld_ok', 'PLD'),
+        cell(keys, values, 'time_remaining_s', 'Rem'),
       ]));
     } else if (device === 'system') {
       subRows.push(row('power', [
@@ -1207,6 +1245,48 @@ const KFDisplay = (function () {
     return null;
   }
 
+  /** True when the X1200 is not answering: no gauge and no AC-detect. */
+  function upsAbsent(values) {
+    const v = values || {};
+    return !(Number(v.gauge_ok) >= 1) && !(Number(v.pld_ok) >= 1);
+  }
+
+  function overviewBlockClass(device, values) {
+    if (device === 'ups' && upsAbsent(values)) return 'kf-absent';
+    return '';
+  }
+
+  // Gauge / PLD labels are bold only when the flag is actually OK, so a
+  // missing X1200 does not show a bright "GAUGE OK" / "PLD OK".
+  function overviewCellClass(device, channel, value) {
+    if (device === 'ups' && (channel === 'gauge_ok' || channel === 'pld_ok')) {
+      return Number(value) >= 1 ? 'ovCellOk' : 'ovCellOff';
+    }
+    return '';
+  }
+
+  function formatUpsOverviewCell(channel, value, allValues) {
+    const n = Number(value);
+    switch (channel) {
+      case 'voltage_v':
+        return Number.isFinite(n) ? fmtOverviewNum(n, 3) + ' V' : '—';
+      case 'soc_pct':
+        return Number.isFinite(n) ? fmtOverviewNum(n, 1) + '%' : '—';
+      case 'gauge_ok':
+      case 'pld_ok':
+        return n >= 1 ? 'OK' : '—';
+      case 'ac_ok':
+        if (!allValues || !(Number(allValues.pld_ok) >= 1) || !Number.isFinite(n)) return '—';
+        return n >= 1 ? 'ext' : 'batt';
+      case 'on_battery_s':
+        return fmtOverviewTimeRemain(n);
+      case 'time_remaining_s':
+        if (!Number.isFinite(n) || n < 0) return '—';
+        return fmtOverviewTimeRemain(n);
+    }
+    return null;
+  }
+
   // Bench tumble cal (config.calibration) — display-only; hub samples stay raw.
   const CAL_ACCEL_CH = ['accel_x', 'accel_y', 'accel_z'];
   const CAL_GYRO_CH = ['anglvel_x', 'anglvel_y', 'anglvel_z'];
@@ -1369,6 +1449,10 @@ const KFDisplay = (function () {
       const s = formatSystemOverviewCell(channel, value);
       if (s !== null) return s;
     }
+    if (device === 'ups') {
+      const s = formatUpsOverviewCell(channel, value, allValues);
+      if (s !== null) return s;
+    }
     if (device === 'compass' && channel === 'align_active') {
       return Number(value) ? '✓' : '—';
     }
@@ -1469,6 +1553,9 @@ const KFDisplay = (function () {
     fmtDefault,
     overviewLayout,
     formatOverviewCell,
+    overviewBlockClass,
+    overviewCellClass,
+    upsAbsent,
     overviewDeviceName,
     noSmoothChannel,
     listSmoothGroups,

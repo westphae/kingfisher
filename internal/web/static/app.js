@@ -1241,7 +1241,7 @@ function compactUpsChip() {
     return '<button type="button" class="statusChip statusChip-offline" data-goto-sensor="ups">UPS offline</button>';
   }
   if (!u.present && !u.pld_ok) {
-    return '<button type="button" class="statusChip statusChip-warn" data-goto-sensor="ups">UPS ?</button>';
+    return '<button type="button" class="statusChip statusChip-offline" data-goto-sensor="ups">UPS off</button>';
   }
   const soc = Number.isFinite(u.soc_pct) ? `${Math.round(u.soc_pct)}%` : '?';
   if (u.pld_ok && !u.ac_ok) {
@@ -1270,8 +1270,9 @@ function renderUpsStatusFull(el) {
     el.innerHTML = '<span class="dim">Server offline</span>';
     return;
   }
+  const absent = !u.present && !u.pld_ok;
   const onBatt = u.pld_ok && !u.ac_ok;
-  const cls = !u.present ? 'warn' : onBatt ? 'warn' : 'ok';
+  const cls = absent ? 'offline' : !u.present ? 'warn' : onBatt ? 'warn' : 'ok';
   const power = !u.pld_ok ? '?' : u.ac_ok ? 'external' : `battery ${formatDurShort(u.on_battery_s)}`;
   const tte = onBatt && Number.isFinite(u.time_remaining_s) && u.time_remaining_s >= 0
     ? formatDurShort(u.time_remaining_s)

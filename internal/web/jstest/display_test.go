@@ -30,16 +30,16 @@ func newDisplayVM(t *testing.T) *goja.Runtime {
 func TestSystemOverviewCells(t *testing.T) {
 	vm := newDisplayVM(t)
 	cases := map[string]string{
-		`window.D.formatOverviewCell('system','supply_v',5.0276,{})`:            "5.03 V",
-		`window.D.formatOverviewCell('system','core_a',1.09839,{})`:             "1.10 A",
-		`window.D.formatOverviewCell('system','cpu_temp_c',51.8,{})`:            "52°C",
-		`window.D.formatOverviewCell('system','undervolt_now',0,{})`:            "✓",
-		`window.D.formatOverviewCell('system','undervolt_now',1,{})`:            "⚠",
-		`window.D.formatOverviewCell('system','throttled_since_boot',1,{})`:     "⚠",
-		`window.D.formatOverviewCell('system','cpu_pct',6.1,{})`:                "6%",
-		`window.D.formatOverviewCell('system','disk_free_gb',792,{})`:           "792 GB",
-		`window.D.formatOverviewCell('system','cpu_freq_mhz',2400,{})`:          "2.4 GHz",
-		`window.D.formatOverviewCell('system','uptime_s',90061,{})`:            "1d 1h",
+		`window.D.formatOverviewCell('system','supply_v',5.0276,{})`:        "5.03 V",
+		`window.D.formatOverviewCell('system','core_a',1.09839,{})`:         "1.10 A",
+		`window.D.formatOverviewCell('system','cpu_temp_c',51.8,{})`:        "52°C",
+		`window.D.formatOverviewCell('system','undervolt_now',0,{})`:        "✓",
+		`window.D.formatOverviewCell('system','undervolt_now',1,{})`:        "⚠",
+		`window.D.formatOverviewCell('system','throttled_since_boot',1,{})`: "⚠",
+		`window.D.formatOverviewCell('system','cpu_pct',6.1,{})`:            "6%",
+		`window.D.formatOverviewCell('system','disk_free_gb',792,{})`:       "792 GB",
+		`window.D.formatOverviewCell('system','cpu_freq_mhz',2400,{})`:      "2.4 GHz",
+		`window.D.formatOverviewCell('system','uptime_s',90061,{})`:         "1d 1h",
 	}
 	for expr, want := range cases {
 		if got := evalStr(t, vm, expr); got != want {
@@ -106,5 +106,60 @@ func TestSystemDetailLabelsAndFormat(t *testing.T) {
 	// Status flags must be excluded from smoothing.
 	if got := evalStr(t, vm, `String(window.D.noSmoothChannel('undervolt_now'))`); got != "true" {
 		t.Errorf("undervolt_now noSmooth = %q", got)
+	}
+}
+
+func TestUPSAbsentOverview(t *testing.T) {
+	vm := newDisplayVM(t)
+	if got := evalStr(t, vm, `window.D.channelLabel('ups','gauge_ok')`); got != "Gauge" {
+		t.Errorf("gauge_ok label = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.channelLabel('ups','pld_ok')`); got != "PLD" {
+		t.Errorf("pld_ok label = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatValue('ups','gauge_ok',0,{}).text`); got != "—" {
+		t.Errorf("gauge_ok=0 detail = %q, want em dash", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatValue('ups','pld_ok',1,{}).text`); got != "OK" {
+		t.Errorf("pld_ok=1 detail = %q, want OK", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatOverviewCell('ups','gauge_ok',0,{gauge_ok:0,pld_ok:0})`); got != "—" {
+		t.Errorf("gauge_ok=0 overview = %q, want em dash", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatOverviewCell('ups','pld_ok',1,{gauge_ok:1,pld_ok:1})`); got != "OK" {
+		t.Errorf("pld_ok=1 overview = %q, want OK", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatOverviewCell('ups','ac_ok',0,{pld_ok:0})`); got != "—" {
+		t.Errorf("ac_ok with pld down = %q, want em dash", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatOverviewCell('ups','ac_ok',1,{pld_ok:1,ac_ok:1})`); got != "ext" {
+		t.Errorf("ac_ok=1 overview = %q, want ext", got)
+	}
+	if got := evalStr(t, vm, `String(window.D.upsAbsent({gauge_ok:0,pld_ok:0}))`); got != "true" {
+		t.Errorf("upsAbsent both down = %q", got)
+	}
+	if got := evalStr(t, vm, `String(window.D.upsAbsent({gauge_ok:1,pld_ok:1}))`); got != "false" {
+		t.Errorf("upsAbsent both ok = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewBlockClass('ups',{gauge_ok:0,pld_ok:0})`); got != "kf-absent" {
+		t.Errorf("block class absent = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewBlockClass('ups',{gauge_ok:1,pld_ok:1})`); got != "" {
+		t.Errorf("block class present = %q, want empty", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewCellClass('ups','gauge_ok',0)`); got != "ovCellOff" {
+		t.Errorf("cell class not ok = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewCellClass('ups','gauge_ok',1)`); got != "ovCellOk" {
+		t.Errorf("cell class ok = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewLayout('ups',{gauge_ok:0,pld_ok:0}).subRows[1].cells[0].header`); got != "Gauge" {
+		t.Errorf("layout gauge header = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewLayout('ups',{gauge_ok:0,pld_ok:0}).subRows[1].cells[1].header`); got != "PLD" {
+		t.Errorf("layout pld header = %q", got)
+	}
+	if got := evalStr(t, vm, `String(window.D.noSmoothChannel('gauge_ok'))`); got != "true" {
+		t.Errorf("gauge_ok noSmooth = %q", got)
 	}
 }
