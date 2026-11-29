@@ -43,6 +43,16 @@ reviews only changed DBs and new or changed raw files; `engine --all` and
 `engine --resync-jpi` are the manual full passes. On 11/28/26 the old
 re-review of all ~300 raw files was running each time kf-pi lost power.
 
+The analysis viewer (`serve`, port 8765) runs on kf-pi as the system unit
+`kingfisher-viewer.service` (`deploy/viewer/`, playbook Phase 12b):
+http://kf-pi.mammut-alnitak.ts.net:8765 over Tailscale. It is read-only and
+must stay light: `/api/engine/summary` serves the `summary.json` that
+`engine --changed` wrote and never calls `review_all()` or
+`flag_sessions()`; the session list caches DB headers by file stamp. It is
+deliberately not behind Caddy; do not change Caddy or kingfisher's server
+config for it without Eric's yes. Restarting the viewer is fine;
+`kingfisher.service` (the recorder) is never stopped.
+
 ## This installation
 
 The pilot's EDM-930 download has no altitude and no second TIT. Alignment

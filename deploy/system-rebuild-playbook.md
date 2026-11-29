@@ -429,6 +429,30 @@ systemctl --user daemon-reload && systemctl --user enable --now kingfisher.servi
 # trusted-device allowlist by hitting :8080 directly.
 ```
 
+## Phase 12b — flight-analysis viewer (port 8765)
+
+Read-only analysis UI (`analyze_flights.py serve`) as a system unit, like the
+JPI ingest and flight backup units. It needs the repo checkout and the venv
+from `uv sync --all-packages` (repo root, never `--project analysis`); the unit
+runs `uv run --no-sync`, so it never re-syncs at start.
+
+```sh
+sudo install -m 644 deploy/viewer/kingfisher-viewer.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kingfisher-viewer.service
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/   # 200
+# from another tailnet device: http://kf-pi.mammut-alnitak.ts.net:8765
+```
+
+It binds `0.0.0.0:8765` so Tailscale and the home LAN reach it directly; it is
+not routed through Caddy (Caddy/kingfisher config unchanged). On the open AP it
+is visible to radio-range clients like the rest of the read-only UI, which fits
+Appendix A. It has no shell or power endpoints. Nice=10 and idle IO; startup reads
+no flight DBs, the engine summary comes from `analysis-cache/engine/summary.json`
+(written by the JPI ingest's `engine --changed`), and the session list
+reopens only new or changed DBs. After a code pull, `sudo systemctl restart
+kingfisher-viewer`.
+
 ## Phase 13 — airband receiver **[KEEP — decided 2026-07-12, active project]**
 
 ```sh

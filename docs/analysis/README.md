@@ -81,6 +81,10 @@ Recording stays on the Pi. Heavy modeling can run on a workstation against an
 uv run --project analysis python scripts/analyze_flights.py serve
 ```
 
+On kf-pi it runs as `kingfisher-viewer.service`
+(http://kf-pi.mammut-alnitak.ts.net:8765; install in
+`deploy/system-rebuild-playbook.md` Phase 12b).
+
 Opens a local UI on port **8765** (all interfaces): pick a curated session (catalog
 `class=flight`, plus recent uncatalogued DBs), inspect tables/columns, overlay
 any numeric series, drag or wheel-zoom in time. **Align to clock_offsets**

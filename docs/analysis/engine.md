@@ -22,7 +22,9 @@ change.
 The browser (`serve`, port 8765) loads `GET /api/sessions/<file>/engine`
 when a session opens and draws the scorecard under the plot. Clicking an
 event or a phase zooms the chart to that window and adds the series the
-event names. **All flights** calls `GET /api/engine/summary`.
+event names. **All flights** calls `GET /api/engine/summary`, which
+returns the cached `analysis-cache/engine/summary.json` written by the
+last `engine` run (503 if there is none). It never re-reviews on page load.
 
 ## What is measured
 
