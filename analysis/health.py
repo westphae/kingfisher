@@ -29,6 +29,7 @@ from analysis.db import (
     session_start_ns,
     table_columns,
     table_span,
+    weather_tables,
 )
 
 # Pod (and derived) tables that commonly carry pre-session backlog.
@@ -79,7 +80,10 @@ class SessionHealth:
     missing_core_pod: list[str] = field(default_factory=list)
     aligned_pod_gaps_gt_1s: int = 0
     pre_session_pod_rows: int = 0
+    pre_airborne_min: float = 0.0  # minutes of GPS before first gs >= 40
+    post_airborne_min: float = 0.0  # minutes of GPS after last gs >= 40
     tables: list[TableHealth] = field(default_factory=list)
+    weather: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     error: str | None = None
 
@@ -223,16 +227,16 @@ def _table_health(
 def _gps_coverage(conn: sqlite3.Connection) -> tuple[float | None, float, float, float, str]:
     """Return max_gs, airborne_min, pre_taxi_min, post_land_min, coverage label."""
     if "gps" not in list_tables(conn):
-        return None, 0.0, 0.0, 0.0, "unknown"
+        return None, 0.0, 0.0, 0.0, "unknown", 0.0, 0.0
     cols = table_columns(conn, "gps")
     scol = gps_speed_col(cols)
     if not scol:
-        return None, 0.0, 0.0, 0.0, "unknown"
+        return None, 0.0, 0.0, 0.0, "unknown", 0.0, 0.0
     rows = conn.execute(
         f'SELECT ts_ns, "{scol}" FROM gps WHERE "{scol}" IS NOT NULL ORDER BY ts_ns'
     ).fetchall()
     if len(rows) < 10:
-        return None, 0.0, 0.0, 0.0, "unknown"
+        return None, 0.0, 0.0, 0.0, "unknown", 0.0, 0.0
 
     ts = np.array([r[0] for r in rows], dtype=np.int64)
     gs = np.array([gps_speed_to_kt(scol, float(r[1])) for r in rows], dtype=np.float64)
@@ -250,27 +254,140 @@ def _gps_coverage(conn: sqlite3.Connection) -> tuple[float | None, float, float,
 
     airborne_min = span_min(airborne)
     if not moving.any():
-        return max_gs, 0.0, 0.0, 0.0, "stationary"
+        return max_gs, 0.0, 0.0, 0.0, "stationary", 0.0, 0.0
 
     first_mv = int(np.argmax(moving))
     last_mv = int(len(moving) - 1 - np.argmax(moving[::-1]))
     pre = (ts[first_mv] - ts[0]) / 1e9 / 60.0
     post = (ts[-1] - ts[last_mv]) / 1e9 / 60.0
 
-    if pre >= 2 and post >= 2 and airborne_min >= 5:
-        cov = "full"
-    elif airborne_min >= 5 and pre < 2:
-        cov = "late_start"
-    elif airborne_min >= 5 and post < 2:
-        cov = "early_end"
-    elif airborne_min >= 5:
-        cov = "partial"
+    # Coverage uses time before first / after last *airborne* sample, not the
+    # last gs >= 5 kt. Taxi-in followed by a short parked shutdown used to
+    # be labelled early_end even when rollout and taxi were fully recorded.
+    if airborne.any():
+        first_air = int(np.argmax(airborne))
+        last_air = int(len(airborne) - 1 - np.argmax(airborne[::-1]))
+        pre_air = (ts[first_air] - ts[0]) / 1e9 / 60.0
+        post_air = (ts[-1] - ts[last_air]) / 1e9 / 60.0
+    else:
+        pre_air = 0.0
+        post_air = 0.0
+
+    if airborne_min >= 5:
+        late = pre_air < 2
+        early = post_air < 2
+        if not late and not early:
+            cov = "full"
+        elif late and early:
+            cov = "partial"
+        elif late:
+            cov = "late_start"
+        else:
+            cov = "early_end"
     elif max_gs >= 40:
         cov = "partial"
     else:
         cov = "stationary"
 
-    return max_gs, airborne_min, pre, post, cov
+    return max_gs, airborne_min, pre, post, cov, pre_air, post_air
+
+
+def _weather_health(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Cheap weather coverage summary. Not a sampling-rate grade."""
+    tables = list_tables(conn)
+    names = weather_tables(tables)
+    if not names:
+        return {
+            "present": False,
+            "grade": "empty",
+            "coverage": "none",
+            "products": {},
+            "notes": ["no weather tables"],
+        }
+    products = {
+        t: int(conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0])
+        for t in names
+    }
+    version = None
+    model = None
+    try:
+        if "metadata" in tables:
+            for key in ("wx_version", "wx_model"):
+                row = conn.execute(
+                    "SELECT value FROM metadata WHERE key = ?", (key,)
+                ).fetchone()
+                if row and row[0] is not None:
+                    if key == "wx_version":
+                        version = str(row[0])
+                    else:
+                        model = str(row[0])
+    except sqlite3.Error:
+        pass
+
+    n = int(products.get("wx_sample") or 0)
+    notes: list[str] = []
+    out: dict[str, Any] = {
+        "present": True,
+        "version": version,
+        "model": model or "none",
+        "n_samples": n,
+        "products": products,
+        "notes": notes,
+        "has_altimeter": False,
+        "has_surface": False,
+        "has_model": int(products.get("wx_model") or 0) > 0,
+        "flight_span_min": None,
+        "sample_span_min": None,
+        "coverage_pct": None,
+        "coverage": "none",
+        "grade": "empty",
+    }
+    if n == 0:
+        notes.append("wx tables present but wx_sample is empty")
+        return out
+
+    tmin, tmax, _n = table_span(conn, "wx_sample")
+    if tmin is not None and tmax is not None and tmax > tmin:
+        out["sample_span_min"] = round((tmax - tmin) / 1e9 / 60.0, 1)
+
+    if "gps" in tables:
+        grow = conn.execute("SELECT MIN(ts_ns), MAX(ts_ns) FROM gps").fetchone()
+        if grow and grow[0] is not None and grow[1] is not None and grow[1] > grow[0]:
+            out["flight_span_min"] = round((grow[1] - grow[0]) / 1e9 / 60.0, 1)
+            covered = min(tmax, grow[1]) - max(tmin, grow[0]) if tmin and tmax else 0
+            out["coverage_pct"] = round(100.0 * max(covered, 0) / (grow[1] - grow[0]), 1)
+
+    try:
+        row = conn.execute(
+            "SELECT "
+            "SUM(CASE WHEN altimeter_inhg IS NOT NULL THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN sfc_station IS NOT NULL OR sfc_tmp_c IS NOT NULL THEN 1 ELSE 0 END) "
+            "FROM wx_sample"
+        ).fetchone()
+        if row:
+            out["has_altimeter"] = int(row[0] or 0) > 0
+            out["has_surface"] = int(row[1] or 0) > 0
+    except sqlite3.Error:
+        pass
+
+    if not products.get("wx_fd"):
+        notes.append("no FD / winds-aloft rows")
+    if not products.get("wx_metar") and not products.get("wx_asos1min"):
+        notes.append("no METAR or 1-minute ASOS rows")
+        out["grade"] = "warn"
+        out["coverage"] = "partial"
+    elif out["coverage_pct"] is not None and out["coverage_pct"] < 80:
+        notes.append(f"wx_sample covers {out['coverage_pct']}% of the GPS span")
+        out["grade"] = "warn"
+        out["coverage"] = "partial"
+    elif not out["has_altimeter"]:
+        notes.append("no altimeter in wx_sample")
+        out["grade"] = "warn"
+        out["coverage"] = "partial"
+    else:
+        out["grade"] = "ok"
+        out["coverage"] = "full"
+    return out
 
 
 def _aligned_pod_gaps(
@@ -341,12 +458,15 @@ def analyze_health(db_path: Path, *, max_rows: int = 400_000) -> SessionHealth:
             if t in PODISH:
                 sh.pre_session_pod_rows += th.rows_pre_session
 
-        max_gs, air_m, pre, post, cov = _gps_coverage(conn)
+        max_gs, air_m, pre, post, cov, pre_air, post_air = _gps_coverage(conn)
         sh.max_gs = max_gs
         sh.airborne_min = round(air_m, 1)
         sh.pre_taxi_min = round(pre, 1)
         sh.post_land_min = round(post, 1)
+        sh.pre_airborne_min = round(pre_air, 1)
+        sh.post_airborne_min = round(post_air, 1)
         sh.coverage = cov
+        sh.weather = _weather_health(conn)
 
         try:
             sh.aligned_pod_gaps_gt_1s = _aligned_pod_gaps(conn, session_ns=sess_ns)
