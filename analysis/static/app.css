@@ -89,7 +89,13 @@ button.ghost { background: transparent; }
   background: transparent;
 }
 
-.sess:hover, .sess.active { background: var(--panel); }
+.sess:hover { background: var(--panel); }
+.sess.active {
+  background: var(--panel);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 
 .sess .when { font-variant-numeric: tabular-nums; }
 
@@ -327,3 +333,44 @@ dialog::backdrop { background: #0008; }
 
 .uplot { font-family: inherit; }
 .u-over { cursor: crosshair; }
+
+.viewTabs { display: flex; gap: 0.3rem; margin: 0.7rem 0 0.5rem; }
+.viewTabs .tab.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tableList { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.4rem; }
+.tableList button.on { border-color: var(--accent); color: var(--accent); }
+.tableTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+}
+.dataTableWrap {
+  overflow: auto;
+  max-height: 65vh;
+  border: 1px solid var(--border);
+  background: #0a101c;
+}
+.dataTableWrap table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dataTableWrap th, .dataTableWrap td {
+  text-align: left;
+  padding: 0.2rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dataTableWrap th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+.dataTableWrap tr.hl td { background: #1a3350; }
+.cursorVals { font-size: 12px; margin: 0.35rem 0 0.6rem; min-height: 1.3em; white-space: pre-wrap; }
+.healthWx { margin-top: 0.7rem; }

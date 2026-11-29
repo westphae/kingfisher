@@ -151,13 +151,38 @@ cruise, landing) from `session_detail`. That payload reads `wx_sample`
 min/max/highest-altitude rows and `wx_*` metadata only — no extra heavy
 request and no scan of every GPS sample.
 
-The same `wx_*` tables also appear in the Tables section. Click a column
-(for example `wx_sample.altimeter_inhg` or `wx_model.tmp_c`) to plot it
-against GPS or JPI on the shared time axis. The plot defaults to
-**Stacked**: series are grouped by unit (RPM, inHg, gph, g, °C, …) into
-separate panes that share the time axis, which is the useful view for
-timing alignment. **Overlay** puts them on one plot with independent
-y-axes. The toggle is remembered in the browser.
+The flight page has **Plot** and **Table** tabs. Plot is the existing
+chart, weather chip, and series picker. Table lists every session table
+with its row count and columns; picking one shows a paginated grid of
+the actual values (100 rows at a time, via `LIMIT`/`OFFSET` on `ts_ns`).
+**Jump to plot time** opens the page around the current cursor.
+
+On the plot, the readout under the chart includes station identifiers
+and observation/issue times for the nearest METAR, ASOS, TAF, and FD
+rows at the cursor, even though those text fields are not plottable
+series.
+
+The plot defaults to **Stacked**: series are grouped by unit (RPM, inHg,
+gph, g, °C, …) into separate panes that share the time axis, which is
+the useful view for timing alignment. **Overlay** puts them on one plot
+with independent y-axes. The toggle is remembered in the browser.
+
+### `wx_sample` vs `wx_model`
+
+`wx_sample` is the joined, per-minute record along the GPS track. Each
+row is one UTC minute of the flight: lat/lon/altitude, the surface
+METAR or 1-minute ASOS chosen for that minute (station, observation,
+altimeter), TAF and FD pointers, and a copy of the model fields. Use it
+when you want surface weather, altimeter, or “what applied at this
+minute of the flight” on one row.
+
+`wx_model` is only the HRRR/RAP analysis interpolated to that same
+flight time and position: temperature, ISA deviation, wind, pressure
+level, geopotential height, and pressure altitude. `wx_sample.model_id`
+and the `wx_sample.model_*` columns refer to the matching `wx_model`
+row. Model OAT or wind can be plotted from either table; station
+identity and METAR text live on the product tables and on `wx_sample`,
+not on `wx_model`.
 
 The session list labels flights by takeoff and landing airport
 (`T74 to CXO`). Restart `kingfisher-viewer` after pulling a UI change.

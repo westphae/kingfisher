@@ -42,9 +42,46 @@
   let fetchTimer = null;
   let suppressScale = false;
   let activeFile = "";
+  let viewTab = "plot";
+  let tableName = "";
+  let tableOffset = 0;
+  let tableLimit = 100;
+  let tableTotal = 0;
+  let tableCursorNs = null;
+  let atTimer = null;
+  let cursorExtra = "";
 
   function esc(s) {
     return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  const TZ = "America/Chicago";
+  function fmtChicago(isoOrSec) {
+    if (isoOrSec == null || isoOrSec === "") return "";
+    let d;
+    if (typeof isoOrSec === "number") d = new Date(isoOrSec * 1000);
+    else {
+      const s = String(isoOrSec);
+      d = new Date(/Z$|[+-]\d\d:\d\d$/.test(s) ? s : s + "Z");
+    }
+    if (Number.isNaN(d.getTime())) return String(isoOrSec);
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(d);
+  }
+  function fmtDurationH(hours) {
+    if (hours == null || !Number.isFinite(Number(hours))) return "";
+    const total = Math.round(Number(hours) * 60);
+    const h = Math.floor(Math.abs(total) / 60);
+    const m = Math.abs(total) % 60;
+    if (h <= 0) return `${m}m`;
+    return `${h}h ${String(m).padStart(2, "0")}m`;
   }
 
   // DB columns are SI (m, m/s). Plot and labels use aviation units.
@@ -228,21 +265,23 @@
     current = await r.json();
     const clock = current.clock || {};
     const flightNo = current.flight_id || (current.jpi && current.jpi.flight_id) || "";
-    const route = current.route || "";
+    const route = current.route || [current.takeoff_ident, current.landing_ident].filter(Boolean).join(" to ");
+    const startIso = current.true_start_utc || current.start_utc || current.plot_t0_utc;
+    const durH = (current.plot_t0_ns != null && current.plot_t1_ns != null && current.plot_t1_ns > current.plot_t0_ns)
+      ? (current.plot_t1_ns - current.plot_t0_ns) / 1e9 / 3600
+      : current.duration_h;
+    document.getElementById("detailTitle").textContent = [fmtChicago(startIso), route, fmtDurationH(durH)].filter(Boolean).join(" · ")
+      || file.replace(/\.db$/, "");
     const bits = [
+      flightNo ? `Flight ${flightNo}` : "",
       current.class,
       file.replace(/\.db$/, ""),
-      current.true_start_utc || current.start_utc,
-      current.plot_t1_utc ? `→ ${current.plot_t1_utc}` : "",
       current.max_gs != null ? `max gs ${Math.round(current.max_gs)} kt` : "",
       current.has_pitot ? "pitot" : "no pitot",
       `${(current.size_mb || 0).toFixed(0)} MB`,
       (current.notes || current.notes_preview || "").split("\n")[0].slice(0, 100),
     ].filter(Boolean);
     document.getElementById("detailMeta").textContent = bits.join(" · ");
-    document.getElementById("detailTitle").textContent = flightNo
-      ? (route ? `Flight ${flightNo} · ${route}` : `Flight ${flightNo}`)
-      : (route || file.replace(/\.db$/, ""));
 
     const issues = [...(clock.issues || [])];
     if (current.missing_core_cabin?.length) issues.push("missing cabin: " + current.missing_core_cabin.join(", "));
@@ -280,6 +319,7 @@
     selected = pickDefaults(current);
     renderTables();
     renderChips();
+    initTableView();
     await reloadSeries();
     loadHealth(file);
     loadEngine(file);
@@ -603,13 +643,36 @@
           <td>${t.gaps_gt_1s}</td>
         </tr>`
       ).join("");
+      const wx = h.weather || {};
+      let wxHtml = "";
+      if (wx.present) {
+        const prods = wx.products || {};
+        const prodBits = Object.keys(prods).map((k) => `${k.replace(/^wx_/, "")} ${prods[k]}`).join(" · ");
+        wxHtml = `<div class="healthWx">Weather <span class="${esc(wx.grade || "n/a")}">${esc(wx.grade || "n/a")}</span>
+          · ${esc(wx.model || "none")}${wx.version ? " v" + esc(String(wx.version)) : ""}
+          · ${wx.n_samples || 0} samples
+          ${wx.coverage_pct != null ? ` · covers ${wx.coverage_pct}% of GPS` : ""}
+          ${wx.has_altimeter ? " · altimeter" : ""}
+          ${wx.has_surface ? " · surface" : ""}
+          ${prodBits ? `<div class="dim">${esc(prodBits)}</div>` : ""}
+          ${wx.notes?.length ? `<div class="warn">${wx.notes.map(esc).join(" · ")}</div>` : ""}
+        </div>`;
+      } else {
+        wxHtml = `<div class="healthWx">Weather <span class="dim">none</span></div>`;
+      }
+      const coverBits = [
+        `coverage ${h.coverage}`,
+        h.airborne_min != null ? `airborne ${h.airborne_min} min` : "",
+        h.post_airborne_min ? `after landing ${h.post_airborne_min} min` : "",
+      ].filter(Boolean).join(" · ");
       healthEl.innerHTML = `<div>Health <span class="${esc(grade)}">${esc(grade)}</span>
-        · coverage ${esc(h.coverage)} · airborne ${h.airborne_min} min
+        · ${esc(coverBits)}
         ${h.notes?.length ? `<div class="warn">${h.notes.map(esc).join(" · ")}</div>` : ""}
         <table>
           <thead><tr><th>Table</th><th>Grade</th><th>Rows</th><th>Hz</th><th>Max gap s</th><th>Gaps &gt;1s</th></tr></thead>
           <tbody>${rows}</tbody>
-        </table></div>`;
+        </table>
+        ${wxHtml}</div>`;
     } catch (err) {
       healthEl.textContent = "Health failed: " + err.message;
     }
@@ -740,6 +803,8 @@
             return;
           }
           const tm = u.data[0][i];
+          tableCursorNs = Math.round(tm * 1e9);
+          scheduleCursorAt(tableCursorNs);
           const parts = [`${new Date(tm * 1000).toISOString().slice(11, 23)}Z`];
           // Prefer values from every pane at this time.
           const sources = opts.allSeries || seriesList;
@@ -762,7 +827,8 @@
               if (v != null) parts.push(`${s.label}=${fmtAvi(v, s.unit)}`);
             });
           }
-          cursorEl.textContent = parts.join("  ");
+          const base = parts.join("  ");
+          cursorEl.textContent = cursorExtra ? `${base}  ${cursorExtra}` : base;
         },
       ],
     };
@@ -892,6 +958,177 @@
     drawPlot();
   });
   syncPlotModeBtn();
+
+  function wxTables() {
+    return (current && current.tables ? current.tables : [])
+      .map((tb) => tb.name)
+      .filter((n) => n.startsWith("wx_"));
+  }
+
+  function scheduleCursorAt(tNs) {
+    if (!current || !tNs) return;
+    const tables = wxTables();
+    if (!tables.length) {
+      cursorExtra = "";
+      return;
+    }
+    clearTimeout(atTimer);
+    atTimer = setTimeout(async () => {
+      try {
+        const u = new URL(`/api/sessions/${encodeURIComponent(current.file)}/at`, location.origin);
+        u.searchParams.set("t", String(tNs));
+        u.searchParams.set("tables", tables.join(","));
+        const r = await fetch(u);
+        if (!r.ok) return;
+        const data = await r.json();
+        const bits = [];
+        for (const item of data.tables || []) {
+          if (!item.display || !item.display.length) continue;
+          const short = item.table.replace(/^wx_/, "");
+          const rec = item.display.map(([k, v]) => {
+            const val = String(v).length > 80 ? String(v).slice(0, 77) + "…" : v;
+            return `${k} ${val}`;
+          }).join(", ");
+          bits.push(`${short}: ${rec}`);
+        }
+        cursorExtra = bits.join("  ·  ");
+        if (cursorEl.textContent && cursorExtra) {
+          const base = cursorEl.textContent.split("  ·  ")[0];
+          // Keep the numeric readout (before our extra) if already rendered.
+          const cut = cursorEl.textContent;
+          if (!cut.includes(cursorExtra)) cursorEl.textContent = `${cut}  ·  ${cursorExtra}`;
+        }
+      } catch (_) { /* cursor text is optional */ }
+    }, 80);
+  }
+
+  function setViewTab(tab) {
+    viewTab = tab;
+    const plotBtn = document.getElementById("tabPlot");
+    const tableBtn = document.getElementById("tabTable");
+    const plotPane = document.getElementById("plotPane");
+    const tablePane = document.getElementById("tablePane");
+    if (!plotBtn || !tableBtn || !plotPane || !tablePane) return;
+    plotBtn.classList.toggle("on", tab === "plot");
+    tableBtn.classList.toggle("on", tab === "table");
+    plotBtn.setAttribute("aria-selected", tab === "plot" ? "true" : "false");
+    tableBtn.setAttribute("aria-selected", tab === "table" ? "true" : "false");
+    plotPane.hidden = tab !== "plot";
+    tablePane.hidden = tab !== "table";
+    if (tab === "table") {
+      if (!tableName && current && current.tables && current.tables.length) {
+        tableName = current.tables[0].name;
+      }
+      renderTableList();
+      loadTablePage();
+    } else if (plots.length) {
+      // Hidden plots need a resize once they are shown again.
+      window.dispatchEvent(new Event("resize"));
+    }
+  }
+
+  function initTableView() {
+    tableOffset = 0;
+    tableTotal = 0;
+    const prefer = ["wx_sample", "wx_model", "wx_metar", "wx_asos1min", "wx_taf", "wx_fd", "gps", "jpi_edm930"];
+    const names = (current && current.tables ? current.tables : []).map((tb) => tb.name);
+    tableName = prefer.find((n) => names.includes(n)) || names[0] || "";
+    renderTableList();
+    if (viewTab === "table") loadTablePage();
+    else {
+      document.getElementById("dataTable").innerHTML = "";
+      document.getElementById("tableMeta").textContent = "";
+      document.getElementById("tablePage").textContent = "";
+    }
+  }
+
+  function renderTableList() {
+    const el = document.getElementById("tableList");
+    if (!el || !current) return;
+    el.innerHTML = (current.tables || []).map((tb) => {
+      const on = tb.name === tableName ? " on" : "";
+      const rows = tb.rows != null ? `${tb.rows} rows` : "";
+      return `<button type="button" class="chip${on}" data-table="${esc(tb.name)}" title="${esc(rows)}">${esc(tb.name)}</button>`;
+    }).join("");
+  }
+
+  async function loadTablePage(opts = {}) {
+    if (!current || !tableName) return;
+    const metaEl = document.getElementById("tableMeta");
+    const pageEl = document.getElementById("tablePage");
+    const tbl = document.getElementById("dataTable");
+    metaEl.textContent = "Loading…";
+    const u = new URL(`/api/sessions/${encodeURIComponent(current.file)}/rows`, location.origin);
+    u.searchParams.set("table", tableName);
+    u.searchParams.set("limit", String(tableLimit));
+    if (opts.seek != null) u.searchParams.set("seek", String(opts.seek));
+    else u.searchParams.set("offset", String(tableOffset));
+    try {
+      const r = await fetch(u);
+      if (!r.ok) throw new Error(await r.text());
+      const data = await r.json();
+      tableOffset = data.offset;
+      tableTotal = data.total;
+      const info = (current.tables || []).find((tb) => tb.name === tableName) || {};
+      const cols = data.columns || info.columns || [];
+      metaEl.textContent = `${tableName} · ${data.total} rows · ${cols.length} columns`
+        + (info.t0_utc ? ` · ${info.t0_utc} → ${info.t1_utc || ""}` : "");
+      const start = data.total ? data.offset + 1 : 0;
+      const end = data.offset + (data.rows || []).length;
+      pageEl.textContent = data.total ? `${start}–${end} of ${data.total}` : "0 rows";
+      const showCols = ["ts_utc", ...cols.filter((c) => c !== "ts_ns")];
+      // Prefer a formatted time first when present in the row.
+      const hasTsUtc = (data.rows || []).some((row) => row.ts_utc);
+      const headers = hasTsUtc ? showCols : cols;
+      const head = headers.map((c) => `<th>${esc(c)}</th>`).join("");
+      const body = (data.rows || []).map((row) => {
+        const hl = tableCursorNs != null && row.ts_ns != null && Math.abs(row.ts_ns - tableCursorNs) < 1e9;
+        const cells = headers.map((c) => `<td title="${esc(fmtCell(row[c], c))}">${esc(fmtCell(row[c], c))}</td>`).join("");
+        return `<tr${hl ? ' class="hl"' : ""}>${cells}</tr>`;
+      }).join("");
+      tbl.innerHTML = `<thead><tr>${head}</tr></thead><tbody>${body}</tbody>`;
+    } catch (err) {
+      metaEl.textContent = "Failed to load table: " + err.message;
+      tbl.innerHTML = "";
+    }
+    document.getElementById("tablePrev").disabled = tableOffset <= 0;
+    document.getElementById("tableNext").disabled = tableOffset + tableLimit >= tableTotal;
+  }
+
+  function fmtCell(v, col) {
+    if (v == null) return "";
+    if (typeof v === "number") {
+      if (col && col.endsWith("_unix")) return fmtChicago(v);
+      if (Math.abs(v) >= 1e12) return String(v); // raw ns, ts_utc sits beside it
+      if (Number.isInteger(v)) return String(v);
+      return Number(v).toPrecision(7).replace(/\.?0+$/, "");
+    }
+    return String(v);
+  }
+
+  document.getElementById("tabPlot")?.addEventListener("click", () => setViewTab("plot"));
+  document.getElementById("tabTable")?.addEventListener("click", () => setViewTab("table"));
+  document.getElementById("tableList")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-table]");
+    if (!btn) return;
+    tableName = btn.dataset.table;
+    tableOffset = 0;
+    renderTableList();
+    loadTablePage();
+  });
+  document.getElementById("tablePrev")?.addEventListener("click", () => {
+    tableOffset = Math.max(0, tableOffset - tableLimit);
+    loadTablePage();
+  });
+  document.getElementById("tableNext")?.addEventListener("click", () => {
+    tableOffset += tableLimit;
+    loadTablePage();
+  });
+  document.getElementById("tableJump")?.addEventListener("click", () => {
+    const seek = tableCursorNs || t0ns;
+    if (!seek) return;
+    loadTablePage({ seek });
+  });
 
   loadSessions().catch((e) => {
     sessListEl.innerHTML = `<p class="bad">${esc(e.message)}</p>`;
