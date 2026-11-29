@@ -1,0 +1,35 @@
+# Flight-analysis viewer (`analyze_flights.py serve`) on port 8765.
+# Read-only GET UI over ~/kingfisher/flights and the engine cache that the
+# JPI ingest writes. It never walks every flight DB: the engine summary is
+# served from summary.json and session headers are cached by file stamp.
+#
+# Binds all interfaces so Tailscale (http://kf-pi.mammut-alnitak.ts.net:8765)
+# and the home LAN reach it directly. Not behind Caddy on purpose: Caddy and
+# the kingfisher server config are unchanged.
+#
+# Install: deploy/system-rebuild-playbook.md, Phase 12b.
+
+[Unit]
+Description=Kingfisher flight-analysis viewer (port 8765)
+Documentation=file:///home/eric/go/src/github.com/westphae/kingfisher/docs/analysis/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=eric
+Group=eric
+WorkingDirectory=/home/eric/go/src/github.com/westphae/kingfisher
+Nice=10
+IOSchedulingClass=idle
+# uv lives under mise, which is not on a system unit's PATH.
+Environment=PATH=/home/eric/.local/share/mise/installs/uv/latest/.mise-bins:/home/eric/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+# --no-sync: start from the env `uv sync --all-packages` built; never
+# re-sync (or sync only the analysis member) at service start.
+ExecStart=/usr/bin/env uv run --no-sync --project analysis python scripts/analyze_flights.py --flights-dir /home/eric/kingfisher/flights serve --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
