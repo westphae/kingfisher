@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from datetime import timezone
 from pathlib import Path
 
 from analysis.engine.cache import (
     REVIEWER_VERSION,
+    _jsonable,
     db_stamp,
     file_stamp,
     flight_cache_path,
@@ -107,6 +108,7 @@ def review_all(
     jpi_dir: Path | None = None,
     force: bool = False,
     previous_summary: dict | None = None,
+    resync_jpi: bool = False,
 ) -> tuple[list[dict], dict]:
     """Merged flight DBs, plus raw JPI flights that were never merged.
 
@@ -114,6 +116,13 @@ def review_all(
     the limits fingerprint, or ``REVIEWER_VERSION`` changed. ``force``
     (``engine --all``) re-reviews everything. The second return value is
     a short stats dict for the log line.
+
+    Raw JPI downloads are cached one file at a time under ``<cache>/jpi/``.
+    Only a new or changed file (mtime/size) is parsed and reviewed. A file
+    whose cached review came from an older ``REVIEWER_VERSION`` or limits is
+    reused as-is and counted in ``n_jpi_stale``; ``resync_jpi`` (``engine
+    --resync-jpi``) or ``force`` re-reviews every raw file. Nothing in the
+    automatic path re-reads every download.
     """
     flights_dir = Path(flights_dir)
     cache_dir = Path(cache_dir) if cache_dir is not None else None
@@ -177,38 +186,32 @@ def review_all(
         if review.get("n_samples", 0) or review.get("overall") != "skip" or _has_jpi(path):
             reviews.append(review)
 
+    n_jpi_parsed = 0
+    n_jpi_stale = 0
     if jpi_dir is not None and Path(jpi_dir).is_dir():
         covered = [(r.get("t0_unix"), r.get("t1_unix")) for r in reviews if r.get("t0_unix")]
-        if not force and not jpi_changed:
-            # Reuse unmerged raw-JPI rows from the previous summary.
-            for session, row in prev_rows.items():
-                if "#" not in str(session):
-                    continue
-                if any(r.get("session") == session for r in reviews):
-                    continue
-                t0, t1 = row.get("t0_unix"), row.get("t1_unix") or row.get("t0_unix")
-                if t0 and _overlaps_any(float(t0), float(t1 or t0), covered):
-                    continue
-                reviews.append(_review_from_summary_row(row))
+        raw, jstats = _raw_jpi_reviews(
+            jpi_paths,
+            limits,
+            cache_dir,
+            prev_jpi=prev_jpi,
+            prev_rows=prev_rows,
+            prev_state=state,
+            force=force or resync_jpi,
+        )
+        n_jpi_parsed = jstats["parsed"]
+        n_jpi_stale = jstats["stale"]
+        n_reviewed += jstats["reviewed"]
+        for review in raw:
+            t0 = review.get("t0_unix")
+            t1 = review.get("t1_unix") or t0
+            if t0 and _overlaps_any(float(t0), float(t1 or t0), covered):
+                continue
+            reviews.append(review)
+            if t0:
+                covered.append((t0, t1 or t0))
+            if jstats["reused_sessions"].get(review.get("session")):
                 n_reused += 1
-        else:
-            for path in jpi_paths:
-                try:
-                    download = parse_file(path)
-                except (ParseError, OSError):
-                    continue
-                for flight in download.flights:
-                    if not flight.samples:
-                        continue
-                    t0 = flight.start.replace(tzinfo=timezone.utc).timestamp()
-                    t1 = flight.end.replace(tzinfo=timezone.utc).timestamp()
-                    if _overlaps_any(t0, t1, covered):
-                        continue
-                    session = f"{path.name}#flight{flight.flight_id}"
-                    review = review_jpi_flight(flight, session, limits)
-                    reviews.append(review)
-                    covered.append((review.get("t0_unix"), review.get("t1_unix")))
-                    n_reviewed += 1
 
     if cache_dir is not None:
         store_review_state(
@@ -226,8 +229,111 @@ def review_all(
         "n_reused": n_reused,
         "force": force,
         "jpi_changed": bool(jpi_changed),
+        "n_jpi_parsed": n_jpi_parsed,
+        "n_jpi_stale": n_jpi_stale,
     }
     return reviews, stats
+
+
+def jpi_cache_path(cache_dir: Path, name: str) -> Path:
+    return cache_dir / "jpi" / f"{Path(name).name}.json"
+
+
+def _load_jpi_entry(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _store_jpi_entry(path: Path, entry: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(_jsonable(entry), allow_nan=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _raw_jpi_reviews(
+    jpi_paths: list[Path],
+    limits: Limits,
+    cache_dir: Path | None,
+    *,
+    prev_jpi: dict,
+    prev_rows: dict,
+    prev_state: dict,
+    force: bool,
+) -> tuple[list[dict], dict]:
+    """Reviews for every flight in the raw downloads, parsing only new or changed files.
+
+    Per-file cache entry: ``stamp`` (mtime:size), ``reviewer_version``,
+    ``limits_fingerprint``, and the flight reviews. A ledger from before this
+    cache existed is seeded from the previous summary rows when the file stamp
+    still matches ``state.json``, so the first run after upgrading does not
+    parse every download.
+    """
+    fp = limits_fingerprint(limits)
+    out: list[dict] = []
+    stats = {"parsed": 0, "reviewed": 0, "stale": 0, "reused_sessions": {}}
+    for path in jpi_paths:
+        stamp = file_stamp(path)
+        entry_path = jpi_cache_path(cache_dir, path.name) if cache_dir is not None else None
+        entry = None if (force or entry_path is None) else _load_jpi_entry(entry_path)
+        if entry is not None and entry.get("stamp") != stamp:
+            entry = None
+        if entry is None and not force and entry_path is not None and prev_jpi.get(path.name) == stamp:
+            prefix = f"{path.name}#"
+            rows = [
+                _review_from_summary_row(row)
+                for session, row in sorted(prev_rows.items())
+                if str(session).startswith(prefix)
+            ]
+            entry = {
+                "stamp": stamp,
+                "reviewer_version": str(prev_state.get("reviewer_version") or "1"),
+                "limits_fingerprint": prev_state.get("limits_fingerprint"),
+                "seeded": True,
+                "flights": rows,
+            }
+            _store_jpi_entry(entry_path, entry)
+        if entry is not None:
+            if entry.get("reviewer_version") != REVIEWER_VERSION or entry.get("limits_fingerprint") != fp:
+                stats["stale"] += 1
+            for review in entry.get("flights") or []:
+                out.append(review)
+                stats["reused_sessions"][review.get("session")] = True
+            continue
+        stats["parsed"] += 1
+        flights_out: list[dict] = []
+        error = ""
+        try:
+            download = parse_file(path)
+        except (ParseError, OSError) as exc:
+            download = None
+            error = str(exc)
+        if download is not None:
+            for flight in download.flights:
+                if not flight.samples:
+                    continue
+                session = f"{path.name}#flight{flight.flight_id}"
+                flights_out.append(review_jpi_flight(flight, session, limits))
+                stats["reviewed"] += 1
+        del download
+        if entry_path is not None:
+            _store_jpi_entry(
+                entry_path,
+                {
+                    "stamp": stamp,
+                    "reviewer_version": REVIEWER_VERSION,
+                    "limits_fingerprint": fp,
+                    "error": error,
+                    "flights": flights_out,
+                },
+            )
+        out.extend(flights_out)
+    return out, stats
 
 
 def _load_summary(cache_dir: Path) -> dict:

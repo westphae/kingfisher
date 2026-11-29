@@ -37,6 +37,11 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         action="store_true",
         help="only review new or changed flights (default when --db/--jpi/--all are omitted)",
     )
+    p.add_argument(
+        "--resync-jpi",
+        action="store_true",
+        help="re-parse and re-review every raw U*.JPI download (manual; the timer only reviews new or changed files)",
+    )
     p.add_argument("--jpi", type=Path, default=None, help="review a raw EDM-930 download (no Kingfisher DB)")
     p.add_argument(
         "--jpi-flight",
@@ -55,7 +60,13 @@ def cmd_engine(args: argparse.Namespace) -> int:
     cache = args.cache_dir
     if cache is None and getattr(args, "catalog", None):
         cache = Path(args.catalog).parent / "engine"
-    if args.db is None and not args.all and not getattr(args, "changed", False) and args.jpi is None:
+    if (
+        args.db is None
+        and not args.all
+        and not getattr(args, "changed", False)
+        and not getattr(args, "resync_jpi", False)
+        and args.jpi is None
+    ):
         # Incremental over --flights-dir is the default timer path.
         if not getattr(args, "flights_dir", None):
             print("pass --db, --all, --changed, or --jpi", file=sys.stderr)
@@ -94,14 +105,22 @@ def cmd_engine(args: argparse.Namespace) -> int:
         default_raw = Path.home() / "kingfisher" / "engine" / "raw"
         jpi_dir = default_raw if default_raw.is_dir() else None
     force = bool(args.all)
+    resync = bool(getattr(args, "resync_jpi", False))
     reviews, stats = review_all(
-        flights_dir, limits, cache_dir=cache, jpi_dir=jpi_dir, force=force
+        flights_dir, limits, cache_dir=cache, jpi_dir=jpi_dir, force=force, resync_jpi=resync
     )
     print(
         f"engine: {stats['n_dbs']} flight DB(s), {stats['n_reviewed']} reviewed, "
-        f"{stats['n_reused']} reused, force={int(force)}",
+        f"{stats['n_reused']} reused, {stats.get('n_jpi_parsed', 0)} raw JPI parsed, "
+        f"force={int(force)} resync_jpi={int(resync)}",
         file=sys.stderr,
     )
+    if stats.get("n_jpi_stale"):
+        print(
+            f"engine: {stats['n_jpi_stale']} raw JPI file(s) keep a review from an older reviewer "
+            "or limits; run `engine --resync-jpi` to refresh them",
+            file=sys.stderr,
+        )
     previous = {}
     if cache is not None and (cache / "summary.json").is_file():
         try:
