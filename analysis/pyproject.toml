@@ -8,6 +8,11 @@ dependencies = [
     "matplotlib>=3.8",
     "pyarrow>=16.0",
     "pandas>=2.2",
+    "eccodeslib>=2.44.1.8",
+    "eccodes>=2.45.0",
+    "cfgrib>=0.9.15",
+    "xarray>=2025.1.1",
+    "herbie-data>=2025.1",
 ]
 
 [tool.uv]
