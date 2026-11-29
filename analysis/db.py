@@ -17,7 +17,7 @@ SKIP_TABLES = frozenset(
 )
 
 # Meta / non-sample tables that are not sensor streams.
-META_PREFIXES = ("hgz_",)
+META_PREFIXES = ("hgz_", "wx_")
 
 TABLE_DEVICE_ALIASES = {
     "icm45686_accel": "icm45686-accel",
