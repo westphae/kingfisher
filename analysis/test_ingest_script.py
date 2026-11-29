@@ -91,7 +91,7 @@ class IngestArgvTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             log = (root / "uv.args").read_text(encoding="utf-8")
         invocations = [line.split() for line in log.splitlines() if line.strip()]
-        self.assertEqual(len(invocations), 2, invocations)
+        self.assertEqual(len(invocations), 3, invocations)
         # Unset UV resolves through `command -v uv`, which is the stub on PATH.
         self.assertTrue(invocations[0][0].endswith("/uv"), invocations[0])
         commands = []
@@ -108,10 +108,11 @@ class IngestArgvTests(unittest.TestCase):
             again = parser.parse_args(moved)
             self.assertEqual(again.cmd, args.cmd)
             self.assertEqual(again.flights_dir, args.flights_dir)
-        self.assertEqual(commands, ["jpi-auto", "engine"])
-        self.assertEqual(invocations[0][invocations[0].index("scripts/analyze_flights.py") + 1], "--flights-dir")
-        self.assertEqual(invocations[1][invocations[1].index("scripts/analyze_flights.py") + 1], "--flights-dir")
-        engine_argv = invocations[1]
+        self.assertEqual(commands, ["jpi-auto", "catalog", "engine"])
+        for argv in invocations:
+            self.assertEqual(argv[argv.index("scripts/analyze_flights.py") + 1], "--flights-dir")
+        self.assertIn("--changed", invocations[1])
+        engine_argv = invocations[2]
         self.assertIn("--changed", engine_argv)
         self.assertNotIn("--all", engine_argv)
 
@@ -160,7 +161,7 @@ def _flights_dir_after_subcommand(tail: list[str]) -> list[str]:
     i = out.index("--flights-dir")
     flag, value = out[i], out[i + 1]
     del out[i : i + 2]
-    cmd = out.index("jpi-auto") if "jpi-auto" in out else out.index("engine")
+    cmd = next(out.index(c) for c in ("jpi-auto", "catalog", "engine") if c in out)
     out[cmd + 1 : cmd + 1] = [flag, value]
     return out
 

@@ -140,9 +140,16 @@ log "jpi-auto"
 	jpi-auto \
 	--jpi-dir "$RAW_DIR" \
 	--ledger "$LEDGER"
+# Incremental catalog: classify only new or changed flight DBs (merged ones
+# change), so the viewer shows them as flight/soak/... instead of unknown.
+log "catalog"
+"$UV" run --project analysis python scripts/analyze_flights.py \
+	--flights-dir "$FLIGHTS_DIR" \
+	catalog \
+	--changed
 # Incremental engine review (new/changed flights only). Use
-# `analyze_flights.py engine --all` for a forced full re-review, or bump
-# analysis.engine.cache.REVIEWER_VERSION after a reviewer code change.
+# `analyze_flights.py engine --all` for a forced full re-review, or
+# `engine --refresh-db NAME` for one flight after a reviewer change.
 log "engine review"
 "$UV" run --project analysis python scripts/analyze_flights.py \
 	--flights-dir "$FLIGHTS_DIR" \
