@@ -32,7 +32,8 @@ Outputs:
 Commands:
 
 ```bash
-uv run --project analysis python scripts/analyze_flights.py catalog
+uv run --project analysis python scripts/analyze_flights.py catalog            # full scan, by hand
+uv run --project analysis python scripts/analyze_flights.py catalog --changed  # new/changed DBs only (the JPI ingest runs this)
 uv run --project analysis python scripts/analyze_flights.py health --flights-only
 uv run --project analysis python scripts/analyze_flights.py windows
 uv run --project analysis python scripts/analyze_flights.py noise

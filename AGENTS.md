@@ -40,7 +40,11 @@ Nothing on the timer path may re-read every download or every flight DB.
 download (spans live in `ingest.json`; `ALIGN_VERSION` and
 `DECODER_VERSION` queue a one-time retry or refit). `engine --changed`
 reviews only changed DBs and new or changed raw files; `engine --all` and
-`engine --resync-jpi` are the manual full passes. On 11/28/26 the old
+`engine --resync-jpi` are the manual full passes. A `REVIEWER_VERSION` or
+limits change leaves unchanged flights' reviews stale (logged) instead of
+re-reviewing them; `engine --refresh-db NAME` refreshes one. `catalog
+--changed` (also on the timer) classifies only new or changed DBs; the
+full `catalog` scan is manual. On 11/28/26 the old
 re-review of all ~300 raw files was running each time kf-pi lost power.
 
 The analysis viewer (`serve`, port 8765) runs on kf-pi as the system unit

@@ -49,13 +49,14 @@ and the hourly run still merges them.
    non-empty `-wal` written in the last two minutes) is skipped.
    `--since YYYY-MM-DD` and `--limit N` bound a manual pass; the timer
    does not pass them.
-3. `analyze_flights.py engine --changed` (the timer path) refreshes
-   `analysis-cache/engine/` only for flights whose DB mtime/size, the
-   limits fingerprint, or `REVIEWER_VERSION` changed. Unchanged flights
-   are reused from the cache and `summary.json`. `engine --all` still
-   forces a full re-review. Bump `analysis.engine.cache.REVIEWER_VERSION`
-   after a reviewer code change so the next incremental run redoes every
-   flight.
+3. `analyze_flights.py catalog --changed` classifies only new or changed
+   flight DBs into `analysis-cache/catalog.json` (the viewer's class
+   column) and keeps every other entry.
+4. `analyze_flights.py engine --changed` (the timer path) refreshes
+   `analysis-cache/engine/` only for flights whose DB mtime/size changed.
+   After a `REVIEWER_VERSION` or limits change, unchanged flights keep
+   their older review (logged as stale); `engine --refresh-db NAME`
+   re-reviews one and `engine --all` forces a full re-review by hand.
 
 Every attempt is a row in `~/kingfisher/engine/ingest.json`: file hash, JPI
 flight id, database, offset, drift, residual, and applied / refused / kept

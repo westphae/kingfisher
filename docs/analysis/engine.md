@@ -169,12 +169,20 @@ the default path.
 ## Cache and duplicates
 
 `analysis-cache/engine/<session>.json` plus `summary.json` and `state.json`.
-A flight is recomputed when its database mtime or size changes, the limits
-fingerprint changes, or `REVIEWER_VERSION` in `analysis/engine/cache.py` is
-bumped (version 2 on 11/28/26; the limits fingerprint changed in the same
-release, so the next run re-reviews every flight once). The hourly ingest uses `engine --changed`, which reuses cached
-reviews and finishes in seconds when nothing is new. `engine --all` ignores
-the cache and re-reviews every flight.
+A flight is recomputed when its database mtime or size changes. After a
+`REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 3 on
+11/28/26: cruise WOT reference) or a limits change, an unchanged flight
+keeps its older review and the run logs how many are stale; nothing
+automatic re-reads every flight DB. Refresh one flight with
+`engine --refresh-db <file>.db` (repeatable), or every flight with
+`engine --all`. The hourly ingest uses `engine --changed`, which reuses
+cached reviews and finishes in seconds when nothing is new.
+
+Cruise power's full-throttle check compares cruise MAP with the highest MAP
+seen above 2500 RPM in climb and cruise (never takeoff, so a takeoff
+overboost is scored only by the takeoff MAP redline), capped at 32.0 in Hg.
+Cruise more than 2.5 in Hg below that cautions, and the check's detail says
+so with both numbers.
 
 Raw downloads that were never merged into a flight DB are cached one file
 at a time in `analysis-cache/engine/jpi/<U*.JPI>.json`, keyed on the file's
