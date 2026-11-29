@@ -21,7 +21,7 @@ from analysis.db import (
 )
 from analysis.jpi.status import chip as jpi_chip
 from analysis.jpi.status import load_attempts
-from analysis.sidecar import load_sidecar
+from analysis.sidecar import load_sidecar, sidecar_path_for
 
 
 SKIP_PLOT = frozenset({"ts_ns"})
@@ -76,8 +76,42 @@ def _catalog_index(catalog_path: Path) -> dict[str, dict[str, Any]]:
     return {s["file"]: s for s in cat.get("sessions", [])}
 
 
+# Per-process cache of _quick_header() results. The viewer runs as a
+# long-lived service on kf-pi; reloading the session list must not reopen
+# every flight DB. Keyed on the DB and sidecar stamps plus the JPI attempts
+# that feed the chip, so a changed file is re-read and nothing else is.
+_HEADER_CACHE: dict[str, tuple[tuple, dict[str, Any]]] = {}
+
+
+def _stamp(path: Path) -> str | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return f"{st.st_mtime_ns}:{st.st_size}"
+
+
+def _cached_header(path: Path, jpi_attempts: list | None) -> dict[str, Any]:
+    key = (
+        _stamp(path),
+        _stamp(sidecar_path_for(path)),
+        json.dumps(jpi_attempts or [], sort_keys=True, default=str),
+    )
+    hit = _HEADER_CACHE.get(path.name)
+    if hit is not None and hit[0] == key and key[0] is not None:
+        return dict(hit[1])
+    extra = _quick_header(path, jpi_attempts)
+    if key[0] is not None and "error" not in extra:
+        _HEADER_CACHE[path.name] = (key, dict(extra))
+    return extra
+
+
 def list_sessions(flights_dir: Path, catalog_path: Path) -> list[dict[str, Any]]:
-    """Merge on-disk DBs with catalog.json. New files get a cheap header."""
+    """Merge on-disk DBs with catalog.json. New files get a cheap header.
+
+    Headers are cached per process by file stamp, so only new or changed
+    DBs are opened when the list is reloaded.
+    """
     idx = _catalog_index(catalog_path)
     attempts = load_attempts(catalog_path, flights_dir)
     out: list[dict[str, Any]] = []
@@ -104,7 +138,7 @@ def list_sessions(flights_dir: Path, catalog_path: Path) -> list[dict[str, Any]]
                     "missing_core_pod": cached.get("missing_core_pod") or [],
                 }
             )
-        rec.update(_quick_header(path, attempts.get(path.name, [])))
+        rec.update(_cached_header(path, attempts.get(path.name, [])))
         # Prefer true session start / sidecar notes over stale catalog span.
         if rec.get("true_start_utc"):
             rec["start_utc"] = rec["true_start_utc"][:19] + "Z" if rec["true_start_utc"] else rec.get("start_utc")

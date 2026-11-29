@@ -18,10 +18,8 @@ from analysis.browse import list_sessions, resolve_db, session_detail
 from analysis.clockalign import load_clock
 from analysis.db import connect_ro
 from analysis.engine.limits import load_limits
-from analysis.engine.run import review_all, review_db
-from analysis.engine.summary import summarize
+from analysis.engine.run import review_db
 from analysis.health import analyze_health
-from analysis.jpi.duplicates import flag_sessions
 from analysis.series import DEFAULT_POINTS, query_series
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -198,22 +196,25 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, _align_review(path, review))
 
     def _engine_summary(self) -> None:
-        limits = load_limits(None)
-        reviews, stats = review_all(self.flights_dir, limits, cache_dir=self.engine_cache)
-        previous_flags = []
-        if self.engine_cache is not None:
-            prev = self.engine_cache / "summary.json"
-            try:
-                previous_flags = json.loads(prev.read_text(encoding="utf-8")).get("flags") or []
-            except (OSError, json.JSONDecodeError):
-                previous_flags = []
-        flags = flag_sessions(
-            self.flights_dir,
-            cache_dir=self.engine_cache,
-            force=False,
-            previous_flags=previous_flags,
-        ) if self.flights_dir.is_dir() else previous_flags
-        self._send_json(200, summarize(reviews, flags))
+        """Serve the summary that `engine --changed` (the ingest) wrote.
+
+        Never recomputes on page load: review_all() and flag_sessions()
+        walk every flight DB, which is the heavy load kf-pi must avoid.
+        """
+        path = self.engine_cache / "summary.json" if self.engine_cache is not None else None
+        if path is None or not path.is_file():
+            self._err(
+                503,
+                "no cached engine summary yet; run "
+                "`analyze_flights.py engine --changed` (the JPI ingest does this)",
+            )
+            return
+        try:
+            summary = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            self._err(503, f"engine summary unreadable: {e}")
+            return
+        self._send_json(200, summary)
 
 
 def _align_review(path: Path, review: dict) -> dict:
