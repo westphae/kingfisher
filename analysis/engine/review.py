@@ -894,17 +894,38 @@ def _cruise(tr, lim, spans, sweep, checks, events, metrics) -> dict | None:
         ):
             _add(checks, item, "cruise", title, "skip", "no cruise segment", limit)
         return None
-    _cruise_power(tr, lim, segs, checks, events, metrics)
+    _cruise_power(tr, lim, segs, checks, events, metrics, spans)
     ref = _cruise_mixture(tr, lim, segs, sweep, checks, events, metrics)
     _cruise_cht(tr, lim, segs, checks, events, metrics)
     _cruise_stable(tr, lim, segs, checks, events, metrics)
     return ref
 
 
-def _cruise_power(tr, lim, segs, checks, events, metrics) -> None:
+def _wot_reference(tr, lim, spans) -> float:
+    """Full-throttle MAP to judge cruise against.
+
+    Climb and cruise samples above 2500 RPM only, never takeoff: a takeoff
+    overboost is its own redline check and must not make a normal WOT cruise
+    look like part throttle. Capped at the takeoff MAP redline.
+    """
+    mask = np.zeros(tr.n, dtype=bool)
+    for sp in spans or []:
+        if sp.name in ("climb", "cruise"):
+            mask[sp.i0 : sp.i1] = True
+    with np.errstate(invalid="ignore"):
+        mask &= tr.rpm > 2500
+    ref = nan_max(tr.map_inhg[mask]) if mask.any() else float("nan")
+    if np.isfinite(ref):
+        ref = min(ref, lim.takeoff_map_red_inhg)
+    return ref
+
+
+def _cruise_power(tr, lim, segs, checks, events, metrics, spans=None) -> None:
     # The longest segment is the one the summary quotes. Every segment is scored.
     status = "pass"
     bits = []
+    wot_notes = []
+    wot_ref = _wot_reference(tr, lim, spans if spans is not None else segs)
     ff_obs = []
     rpm_obs = []
     for n, seg in enumerate(segs, 1):
@@ -933,9 +954,14 @@ def _cruise_power(tr, lim, segs, checks, events, metrics) -> None:
             elif med_ff < lo or med_ff > hi:
                 status = _worse(status, "caution")
                 _ev(events, tr, start, "caution", "cruise_ff", f"Cruise fuel flow {med_ff:.1f} gph, {band_name} band is {lo:.1f}–{hi:.1f}", ["fuel_flow_gph", "rpm"])
-        wot_ref = nan_max(tr.map_inhg[tr.rpm > 2500]) if np.isfinite(tr.rpm).any() else float("nan")
-        if np.isfinite(med_map) and np.isfinite(wot_ref) and med_map < wot_ref - lim.cruise_wot_map_slack_inhg - 1.0:
+        wot_floor = wot_ref - lim.cruise_wot_map_slack_inhg - 1.0
+        if np.isfinite(med_map) and np.isfinite(wot_ref) and med_map < wot_floor:
             status = _worse(status, "caution")
+            wot_notes.append(
+                f"segment {n}: cruise MAP {med_map:.1f} in Hg is below {wot_floor:.1f}, "
+                f"{lim.cruise_wot_map_slack_inhg + 1.0:.1f} under the {wot_ref:.1f} in Hg "
+                "full-throttle MAP seen in climb/cruise above 2500 RPM, so cruise looks part throttle"
+            )
     _add(
         checks,
         "cruise_power",
@@ -944,7 +970,9 @@ def _cruise_power(tr, lim, segs, checks, events, metrics) -> None:
         status,
         "; ".join(bits),
         "WOT at 2500 RPM / 15.5–17.5 gph, or 2300 RPM / 14.0–16.0 gph; not below 2300",
+        "; ".join(wot_notes),
     )
+    metrics["cruise_wot_ref_map"] = _r(wot_ref) if np.isfinite(wot_ref) else None
     # Summary uses the longest cruise.
     longest = max(segs, key=lambda s: s.duration_s)
     start = longest.i0 + int(30 / max(tr.dt_s, 0.5))

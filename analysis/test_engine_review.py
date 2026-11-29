@@ -148,6 +148,38 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(run(31.0, 140), "pass")
         self.assertEqual(run(29.6, 200), "pass")
 
+    def test_takeoff_overboost_does_not_make_wot_cruise_a_caution(self):
+        # Flight 340: 32.8 in Hg takeoff overboost, ~30 in Hg WOT cruise at 2500.
+        climb_alt = np.linspace(500, 4500, 120)
+
+        def run(takeoff_map, climb_map, cruise_map):
+            tr = _trace([
+                _seg(120, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0),
+                _seg(40, rpm=2690, map=takeoff_map, ff=36, tit=1260, gs=60, alt=450, ias=80, oil_t=180),
+                (climb_alt.size, {"rpm": 2700, "map": climb_map, "ff": 35.0, "tit": 1280, "gs": 110, "alt": climb_alt, "ias": 118}),
+                _seg(600, rpm=2495, map=cruise_map, ff=15.7, tit=1500, gs=150, alt=4500, ias=150),
+            ])
+            return review_trace(tr, Limits())
+
+        review = run(32.8, 30.0, 30.2)
+        self.assertEqual(_status(review, "takeoff_map"), "fail")
+        self.assertEqual(_status(review, "cruise_power"), "pass")
+        self.assertEqual(_check(review, "cruise_power")["detail"], "")
+        self.assertLessEqual(review["metrics"]["cruise_wot_ref_map"], 30.2)
+
+        # An overboost that runs into the climb is capped at the 32.0 redline.
+        review = run(34.7, 34.7, 30.1)
+        self.assertEqual(_status(review, "cruise_power"), "pass")
+        self.assertEqual(review["metrics"]["cruise_wot_ref_map"], 32.0)
+
+        # Real part-throttle cruise still cautions, and says why.
+        review = run(29.6, 30.0, 26.0)
+        check = _check(review, "cruise_power")
+        self.assertEqual(check["status"], "caution")
+        self.assertIn("26.0", check["detail"])
+        self.assertIn("30.0", check["detail"])
+        self.assertIn("part throttle", check["detail"])
+
     def test_rich_cold_takeoff_passes(self):
         # Flight 341: 42 gph at a heat-soaked EDM OAT. The table is a floor.
         for oat_c, ff in ((-5, 42.0), (20, 42.0), (35, 36.0), (30, 33.6)):

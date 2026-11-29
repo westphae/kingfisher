@@ -19,7 +19,12 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #      takeoff FF table is a minimum, MAP > 32.0 redline, stored reference
 #      peak per RPM, level-off counted from the level-off, approach FF not
 #      scored, 1600 RPM mag check, runup not cruise, cooldown after landing.
-REVIEWER_VERSION = "2"
+#   3: 11/28/26 cruise power: the WOT reference comes from climb and cruise
+#      only (never the takeoff overboost), capped at the 32.0 redline, and a
+#      WOT caution says why. A bump no longer re-reviews every flight: an
+#      unchanged DB keeps its older review (stale) until `engine --all` or
+#      `engine --refresh-db NAME` (see analysis/engine/run.py).
+REVIEWER_VERSION = "3"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:
