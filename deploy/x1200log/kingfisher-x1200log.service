@@ -1,0 +1,26 @@
+# Record-only X1200 battery and Pi 5 V / thermal logger.
+# Never shuts down, reboots, or drives GPIO (including GPIO16 charge control).
+# Install: see deploy/x1200log/README.md
+
+[Unit]
+Description=X1200 battery and Pi 5V voltage logger (record-only)
+Documentation=file:///home/eric/go/src/github.com/westphae/kingfisher/deploy/x1200log/README.md
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p /var/log/x1200
+ExecStart=/usr/local/bin/x1200log.sh 1
+Restart=always
+RestartSec=1
+Nice=19
+IOSchedulingClass=idle
+IOSchedulingPriority=7
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=sysinit.target
