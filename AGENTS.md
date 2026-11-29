@@ -35,6 +35,14 @@ pass, records every attempt in `~/kingfisher/engine/ingest.json`, and does
 not write NAS copies. The timer is `deploy/jpi/`. The engine scorecard is
 `engine` (`docs/analysis/engine.md`). Neither path touches `live.Hub`.
 
+Nothing on the timer path may re-read every download or every flight DB.
+`jpi-auto` opens only DBs whose stored span overlaps a new or changed
+download (spans live in `ingest.json`; `ALIGN_VERSION` and
+`DECODER_VERSION` queue a one-time retry or refit). `engine --changed`
+reviews only changed DBs and new or changed raw files; `engine --all` and
+`engine --resync-jpi` are the manual full passes. On 11/28/26 the old
+re-review of all ~300 raw files was running each time kf-pi lost power.
+
 ## This installation
 
 The pilot's EDM-930 download has no altitude and no second TIT. Alignment

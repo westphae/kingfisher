@@ -172,7 +172,18 @@ fingerprint changes, or `REVIEWER_VERSION` in `analysis/engine/cache.py` is
 bumped (version 2 on 11/28/26; the limits fingerprint changed in the same
 release, so the next run re-reviews every flight once). The hourly ingest uses `engine --changed`, which reuses cached
 reviews and finishes in seconds when nothing is new. `engine --all` ignores
-the cache and re-reviews every flight. The web response shifts event times
+the cache and re-reviews every flight.
+
+Raw downloads that were never merged into a flight DB are cached one file
+at a time in `analysis-cache/engine/jpi/<U*.JPI>.json`, keyed on the file's
+mtime and size. `engine --changed` parses only a new or changed download.
+After a `REVIEWER_VERSION` or limits change, raw-file reviews are reused and
+the run logs how many are stale. Nothing automatic re-reads every download.
+To refresh them, run this by hand (it parses all ~300 files):
+
+```
+uv run --project analysis python scripts/analyze_flights.py engine --resync-jpi
+``` The web response shifts event times
 with `clock_offsets` so a click lines up with the chart; the cache itself
 keeps raw `ts_ns`.
 
