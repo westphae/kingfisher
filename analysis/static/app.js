@@ -31,6 +31,9 @@
   let current = null; // detail payload
   let selected = []; // {table, column, color}
   let plot = null;
+  let plots = [];
+  const PLOT_SYNC = "kf-analysis";
+  let plotMode = (typeof localStorage !== "undefined" && localStorage.getItem("kf-plot-mode")) || "stacked";
   let fetched = [];
   let t0ns = 0;
   let t1ns = 0;
@@ -46,7 +49,8 @@
 
   // DB columns are SI (m, m/s). Plot and labels use aviation units.
   function aviSpec(column) {
-    const c = column;
+    const c = String(column);
+    const lc = c.toLowerCase();
     if (c === "ias_kt" || c === "tas_kt" || c.endsWith("_kt")) return { mul: 1, unit: "kt" };
     if (c === "gs" || c === "gs_acc" || c === "speed" || c === "speed_mps" || c.endsWith("_mps")) {
       return { mul: MPS_TO_KT, unit: "kt" };
@@ -59,7 +63,46 @@
     if (c === "roll" || c === "pitch" || c === "yaw" || c === "track" || c.endsWith("_deg")) {
       return { mul: 1, unit: "°" };
     }
+    if (lc === "rpm" || lc.startsWith("rpm") || lc.endsWith("_rpm")) return { mul: 1, unit: "RPM" };
+    if (lc === "map" || lc === "mp" || lc.endsWith("_inhg") || lc.includes("altimeter")) return { mul: 1, unit: "inHg" };
+    if (lc === "ff" || lc === "fuel_flow" || lc.endsWith("_gph")) return { mul: 1, unit: "gph" };
+    if (lc.endsWith("_c") || lc === "oat") return { mul: 1, unit: "°C" };
+    if (lc === "tit" || lc === "oil_t" || lc === "oil_temp" || /^(egt|cht)\d*$/.test(lc) || lc.endsWith("_f")) {
+      return { mul: 1, unit: "°F" };
+    }
+    if (/accel|acc_[xyz]|^a[xyz]$/.test(lc) || lc.endsWith("_g")) return { mul: 1, unit: "g" };
+    if (lc.endsWith("_pa") && !lc.endsWith("_span")) return { mul: 1, unit: "Pa" };
+    if (lc.endsWith("_mb") || lc.endsWith("_hpa")) return { mul: 1, unit: "mb" };
+    if (lc.endsWith("_pct") || lc.endsWith("_percent")) return { mul: 1, unit: "%" };
     return { mul: 1, unit: "" };
+  }
+
+  function seriesRange(s) {
+    const ys = (s.y || []).filter((v) => v != null && Number.isFinite(v));
+    if (!ys.length) return 0;
+    return Math.max(...ys) - Math.min(...ys);
+  }
+
+  function scaleKey(s) {
+    if (s.unit) return s.unit;
+    const span = seriesRange(s);
+    if (span >= 200) return "large";
+    if (span >= 10) return "mid";
+    return "small";
+  }
+
+  function groupFetched(list) {
+    const groups = [];
+    const index = new Map();
+    for (const s of list) {
+      const key = scaleKey(s);
+      if (!index.has(key)) {
+        index.set(key, groups.length);
+        groups.push({ key, label: s.unit || key, series: [] });
+      }
+      groups[index.get(key)].series.push(s);
+    }
+    return groups;
   }
 
   function seriesName(table, column) {
@@ -98,7 +141,7 @@
   function shown(s) {
     const q = searchEl.value.trim().toLowerCase();
     if (q) {
-      const blob = `${s.file} ${s.notes_preview || ""} ${s.notes || ""} ${s.class}`.toLowerCase();
+      const blob = `${s.file} ${s.notes_preview || ""} ${s.notes || ""} ${s.class} ${s.route || ""} ${s.takeoff_ident || ""} ${s.landing_ident || ""}`.toLowerCase();
       if (!blob.includes(q)) return false;
     }
     if (filter === "all") return true;
@@ -111,13 +154,14 @@
     const rows = sessions.filter(shown);
     sessListEl.innerHTML = rows.map((s) => {
       const when = fmtWhen(s.true_start_utc || s.start_utc);
-      const gs = s.max_gs != null ? `${Math.round(s.max_gs * MPS_TO_KT)} kt` : "";
+      const gs = s.max_gs != null ? `${Math.round(s.max_gs)} kt` : "";
       const dur = s.duration_h != null && s.duration_h < 48 ? `${s.duration_h.toFixed(1)} h` : "";
       const note = esc((s.notes_preview || s.notes || "").slice(0, 80));
+      const route = s.route || "";
       const jpi = s.jpi || { label: "no JPI", state: "none", title: "No engine data merged" };
       const jpiCls = jpi.state === "ok" || jpi.state === "multi" ? "flight" : jpi.state === "refused" ? "bad" : "dim";
       return `<button type="button" class="sess${s.file === activeFile ? " active" : ""}" data-file="${esc(s.file)}">
-        <div class="when">${esc(when)} <span class="badge ${s.class === "flight" ? "flight" : ""}">${esc(s.class)}</span> <span class="badge ${jpiCls}" title="${esc(jpi.title || "")}">${esc(jpi.label || "no JPI")}</span></div>
+        <div class="when">${esc(when)} <span class="badge ${s.class === "flight" ? "flight" : ""}">${esc(s.class)}</span> <span class="badge ${jpiCls}" title="${esc(jpi.title || "")}">${esc(jpi.label || "no JPI")}</span>${route ? ` <span class="route">${esc(route)}</span>` : ""}</div>
         <div class="sub">${esc(s.file.replace(/_n456t\.db$/, ""))} ${gs} ${dur}</div>
         ${note ? `<div class="sub">${note}</div>` : ""}
       </button>`;
@@ -184,10 +228,10 @@
     current = await r.json();
     const clock = current.clock || {};
     const bits = [
-      current.class,
+      current.route || current.class,
       current.true_start_utc || current.start_utc,
       current.plot_t1_utc ? `→ ${current.plot_t1_utc}` : "",
-      current.max_gs != null ? `max gs ${Math.round(current.max_gs * MPS_TO_KT)} kt` : "",
+      current.max_gs != null ? `max gs ${Math.round(current.max_gs)} kt` : "",
       current.has_pitot ? "pitot" : "no pitot",
       `${(current.size_mb || 0).toFixed(0)} MB`,
       (current.notes || current.notes_preview || "").split("\n")[0].slice(0, 100),
@@ -444,7 +488,7 @@
       [...tablesEl.querySelectorAll("details.tbl[open]")].map((d) => d.dataset.table)
     );
     tablesEl.innerHTML = (current.tables || []).map((t) => {
-      const mark = t.core_cabin ? "cabin" : t.core_pod ? "pod" : t.optional_pod ? "pitot" : "";
+      const mark = t.core_cabin ? "cabin" : t.core_pod ? "pod" : t.optional_pod ? "pitot" : (String(t.name).startsWith("wx_") ? "weather" : "");
       const cols = (t.plot || []).map((c) => {
         const i = selectedIndex(t.name, c);
         const on = i >= 0;
@@ -567,11 +611,14 @@
   }
 
   function destroyPlot() {
-    if (plot) {
-      plot.destroy();
-      plot = null;
+    for (const u of plots) {
+      try { u.destroy(); } catch (_) { /* already gone */ }
     }
+    plots = [];
+    plot = null;
     plotWrap.innerHTML = "";
+    plotWrap.classList.remove("stacked");
+    plotWrap.style.height = "";
   }
 
   async function reloadSeries() {
@@ -631,101 +678,172 @@
   function fmtAvi(v, unit) {
     const abs = Math.abs(v);
     let n;
-    if (unit === "kt" || unit === "ft" || unit === "fpm") n = abs >= 100 ? v.toFixed(0) : v.toFixed(1);
-    else if (unit === "°" || unit === "°/s") n = v.toFixed(1);
+    if (unit === "kt" || unit === "ft" || unit === "fpm" || unit === "RPM") n = abs >= 100 ? v.toFixed(0) : v.toFixed(1);
+    else if (unit === "inHg") n = v.toFixed(2);
+    else if (unit === "g") n = v.toFixed(3);
+    else if (unit === "gph" || unit === "°C" || unit === "°F" || unit === "°" || unit === "°/s") n = v.toFixed(1);
     else n = Number(v).toPrecision(5);
     return unit ? `${n} ${unit}` : n;
   }
 
-  function drawPlot() {
-    destroyPlot();
-    if (!fetched.length) return;
-    const data = merge(fetched);
-    const w = plotWrap.clientWidth || 800;
-    const h = plotWrap.clientHeight || 340;
+  function makePlot(el, seriesList, opts) {
+    const data = merge(seriesList);
+    const w = el.clientWidth || plotWrap.clientWidth || 800;
+    const h = el.clientHeight || 340;
     const unitKeys = [];
-    for (const s of fetched) {
-      const u = s.unit || "y";
+    for (const s of seriesList) {
+      const u = scaleKey(s);
       if (!unitKeys.includes(u)) unitKeys.push(u);
     }
     const scales = {
       x: { time: true, min: t0ns / 1e9, max: t1ns / 1e9 },
     };
     for (const u of unitKeys) scales[u] = {};
-    const series = [{ label: "UTC" }].concat(fetched.map((s) => ({
+    const series = [{ label: "UTC" }].concat(seriesList.map((s) => ({
       label: s.label,
       stroke: s.color,
-      scale: s.unit || "y",
+      scale: scaleKey(s),
       width: 1.4,
       spanGaps: true,
       points: { show: false },
     })));
+    const hideX = opts.hideX;
     const yAxes = unitKeys.map((u, i) => ({
       scale: u,
       side: i % 2 === 1 ? 1 : 3,
       stroke: "#7d8aa5",
       grid: { stroke: i === 0 ? "#1f2a44" : "transparent" },
       ticks: { stroke: "#1f2a44" },
-      label: u === "y" ? "" : u,
-      labelFont: "12px ui-sans-serif, system-ui, sans-serif",
+      label: (u === "y" || u === "large" || u === "mid" || u === "small") ? "" : u,
+      labelFont: "11px ui-sans-serif, system-ui, sans-serif",
+      values: (_u, splits) => splits.map((v) => fmtAvi(v, seriesList[0] && seriesList[0].unit === u ? u : (u.length <= 4 ? u : ""))),
     }));
-    suppressScale = true;
-    plot = new uPlot({
+    const xAxis = {
+      show: !hideX,
+      stroke: "#7d8aa5",
+      grid: { stroke: "#1f2a44" },
+      ticks: { stroke: "#1f2a44" },
+      values: (_u, splits) => hideX ? splits.map(() => "") : splits.map(fmtTick),
+    };
+    const hooks = {
+      setCursor: [
+        (u) => {
+          if (!opts.cursor) return;
+          const i = u.cursor.idx;
+          if (i == null || i < 0) {
+            cursorEl.textContent = "";
+            return;
+          }
+          const tm = u.data[0][i];
+          const parts = [`${new Date(tm * 1000).toISOString().slice(11, 23)}Z`];
+          // Prefer values from every pane at this time.
+          const sources = opts.allSeries || seriesList;
+          const plotsSrc = plots.length ? plots : [u];
+          let si = 0;
+          for (const p of plotsSrc) {
+            const idx = p.cursor && p.cursor.idx != null ? p.cursor.idx : i;
+            const data = p.data;
+            for (let k = 1; k < data.length; k++, si++) {
+              const s = sources[si];
+              if (!s) continue;
+              const v = data[k][idx];
+              if (v != null) parts.push(`${s.label}=${fmtAvi(v, s.unit)}`);
+            }
+          }
+          if (plotsSrc.length <= 1) {
+            parts.length = 1;
+            seriesList.forEach((s, k) => {
+              const v = u.data[k + 1][i];
+              if (v != null) parts.push(`${s.label}=${fmtAvi(v, s.unit)}`);
+            });
+          }
+          cursorEl.textContent = parts.join("  ");
+        },
+      ],
+    };
+    if (opts.onScale) {
+      hooks.setScale = [
+        (u, key) => {
+          if (key !== "x" || suppressScale) return;
+          const min = u.scales.x.min;
+          const max = u.scales.x.max;
+          if (min == null || max == null) return;
+          const nt0 = Math.round(min * 1e9);
+          const nt1 = Math.round(max * 1e9);
+          if (Math.abs(nt0 - t0ns) < 1e6 && Math.abs(nt1 - t1ns) < 1e6) return;
+          t0ns = nt0;
+          t1ns = nt1;
+          clearTimeout(fetchTimer);
+          fetchTimer = setTimeout(() => reloadSeries(), 180);
+        },
+      ];
+    }
+    const u = new uPlot({
       width: w,
       height: h,
-      padding: [8, 12, 8, 8],
+      padding: hideX ? [6, 12, 2, 8] : [8, 12, 8, 8],
       series,
       scales,
-      axes: [
-        {
-          stroke: "#7d8aa5",
-          grid: { stroke: "#1f2a44" },
-          ticks: { stroke: "#1f2a44" },
-          values: (_u, splits) => splits.map(fmtTick),
-        },
-        ...yAxes,
-      ],
+      axes: [xAxis, ...yAxes],
       legend: { show: false },
       cursor: {
         drag: { x: true, y: false },
         points: { size: 6 },
+        sync: { key: PLOT_SYNC, scales: ["x"] },
       },
-      hooks: {
-        setCursor: [
-          (u) => {
-            const i = u.cursor.idx;
-            if (i == null || i < 0) {
-              cursorEl.textContent = "";
-              return;
-            }
-            const t = u.data[0][i];
-            const parts = [`${new Date(t * 1000).toISOString().slice(11, 23)}Z`];
-            fetched.forEach((s, k) => {
-              const v = u.data[k + 1][i];
-              if (v != null) parts.push(`${s.label}=${fmtAvi(v, s.unit)}`);
-            });
-            cursorEl.textContent = parts.join("  ");
-          },
-        ],
-        setScale: [
-          (u, key) => {
-            if (key !== "x" || suppressScale) return;
-            const min = u.scales.x.min;
-            const max = u.scales.x.max;
-            if (min == null || max == null) return;
-            const nt0 = Math.round(min * 1e9);
-            const nt1 = Math.round(max * 1e9);
-            if (Math.abs(nt0 - t0ns) < 1e6 && Math.abs(nt1 - t1ns) < 1e6) return;
-            t0ns = nt0;
-            t1ns = nt1;
-            clearTimeout(fetchTimer);
-            fetchTimer = setTimeout(() => reloadSeries(), 180);
-          },
-        ],
-      },
-    }, data, plotWrap);
+      hooks,
+    }, data, el);
+    bindWheel(u);
+    return u;
+  }
+
+  function syncPlotModeBtn() {
+    const btn = document.getElementById("plotModeBtn");
+    if (!btn) return;
+    btn.textContent = plotMode === "stacked" ? "Stacked" : "Overlay";
+    btn.title = plotMode === "stacked"
+      ? "Series are grouped by unit into stacked panes that share the time axis. Click for a single overlay with independent y-axes."
+      : "All series overlay one plot, grouped onto independent y-axes by unit. Click to stack panes.";
+  }
+
+  function drawPlot() {
+    destroyPlot();
+    if (!fetched.length) return;
+    syncPlotModeBtn();
+    suppressScale = true;
+    if (plotMode === "overlay") {
+      plotWrap.classList.remove("stacked");
+      plotWrap.style.height = "340px";
+      const u = makePlot(plotWrap, fetched, { hideX: false, cursor: true, onScale: true, allSeries: fetched });
+      plots = [u];
+      plot = u;
+    } else {
+      const groups = groupFetched(fetched);
+      const paneH = groups.length === 1 ? 340 : Math.max(150, Math.min(230, Math.round(640 / groups.length)));
+      plotWrap.classList.add("stacked");
+      plotWrap.style.height = `${paneH * groups.length + 8 * Math.max(0, groups.length - 1)}px`;
+      plots = groups.map((g, i) => {
+        const pane = document.createElement("div");
+        pane.className = "plotPane";
+        pane.style.height = `${paneH}px`;
+        const lab = document.createElement("div");
+        lab.className = "plotPaneLabel";
+        lab.textContent = g.label;
+        pane.appendChild(lab);
+        const holder = document.createElement("div");
+        holder.className = "plotPaneChart";
+        pane.appendChild(holder);
+        plotWrap.appendChild(pane);
+        return makePlot(holder, g.series, {
+          hideX: i < groups.length - 1,
+          cursor: true,
+          onScale: i === 0,
+          allSeries: fetched,
+        });
+      });
+      plot = plots[0] || null;
+    }
     requestAnimationFrame(() => { suppressScale = false; });
-    bindWheel(plot);
   }
 
   function bindWheel(u) {
@@ -749,10 +867,26 @@
   }
 
   window.addEventListener("resize", () => {
-    if (plot && current) {
-      plot.setSize({ width: plotWrap.clientWidth, height: plotWrap.clientHeight });
+    if (!current || !plots.length) return;
+    if (plotMode === "overlay") {
+      plots[0].setSize({ width: plotWrap.clientWidth, height: plotWrap.clientHeight });
+      return;
+    }
+    for (const u of plots) {
+      const el = u.root && u.root.parentElement;
+      const w = (el && el.clientWidth) || plotWrap.clientWidth;
+      const h = (el && el.clientHeight) || 180;
+      u.setSize({ width: w, height: h });
     }
   });
+
+  document.getElementById("plotModeBtn")?.addEventListener("click", () => {
+    plotMode = plotMode === "stacked" ? "overlay" : "stacked";
+    try { localStorage.setItem("kf-plot-mode", plotMode); } catch (_) {}
+    syncPlotModeBtn();
+    drawPlot();
+  });
+  syncPlotModeBtn();
 
   loadSessions().catch((e) => {
     sessListEl.innerHTML = `<p class="bad">${esc(e.message)}</p>`;

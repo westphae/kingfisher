@@ -63,14 +63,16 @@ Bumping `WX_VERSION` in `analysis/wx/const.py` also forces one re-enrichment.
 
 | Product | Source | What it is for |
 |---------|--------|----------------|
-| METAR / SPECI | [IEM ASOS](https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py) | Surface wind, temperature, altimeter; interpolation in time |
+| METAR / SPECI | [IEM ASOS](https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py) | Surface wind, temperature, altimeter; interpolation in time. Prefer the takeoff/landing field's own ASOS/AWOS (T74 has METARs). If that ident is not in the network, use the nearest reporting station by distance (KEDC is closer to T74 than KAUS). |
 | 1-minute ASOS | [IEM asos1min](https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py) (NCEI, ~24 h delay) | Wind and station pressure at the exact minute of takeoff/landing. `pres1` is station pressure; altimeter setting is computed from field elevation with the same ISA as the recorder (`internal/derive/altitude.go`) |
-| TAF | [IEM TAF](https://mesonet.agron.iastate.edu/cgi-bin/request/taf.py) | Forecast context for the airport |
+| TAF | [IEM TAF](https://mesonet.agron.iastate.edu/cgi-bin/request/taf.py) | Forecast context from the nearest TAF-issuing site (KAUS for T74; T74 itself has no TAF) |
 | FD / FB winds aloft | [IEM tempwind](https://mesonet.agron.iastate.edu/cgi-bin/request/tempwind_aloft.py) | Only for flights that start before **2026-11-03 12:00 UTC**, when NWS retired the text tables (SCN 26-47). Nearest FD point to Conroe is **HOU**, then **CLL** — not IAH or CXO |
 | HRRR 3 km analysis | [NOAA HRRR on AWS/GCS](https://noaa-hrrr-bdp-pds.s3.amazonaws.com/), `wrfprsf00` | OAT, ISA deviation, wind, and geopotential height at the aircraft's lat/lon/altitude. Preferred |
 | RAP 13 km analysis | NOAA RAP `awp130pgrbf00` | Fallback when an HRRR cycle is missing |
 
 PIREPs, AIRMET/SIGMET, and radar are intentionally not stored.
+
+Station lists are cached under `--cache` (IEM `allasos` plus TAF issuers, merged with a built-in list that includes T74 and EDC). Takeoff and landing airports come from the GPS track: the last `gs < 15 kt` fix before becoming airborne and the first after landing, snapped to the nearest airport within 4 nm (OurAirports, including private and small fields). A ground session more than 4 nm from a field is unlabeled.
 
 IEM is called at most once per 1.2 s and responses are cached under
 `--cache`. HRRR/RAP `.idx` files select TMP/UGRD/VGRD/HGT on 1000–500 mb
@@ -88,12 +90,17 @@ near 0) are omitted, so a delayed first fix does not pick weather for
 
 | Table | Role |
 |-------|------|
-| `wx_metar` | Routine + special METARs |
+| `wx_metar` | Routine + special METARs (`ts_ns` is the observation time) |
 | `wx_asos1min` | 1-minute ASOS, with computed `altimeter_inhg` |
-| `wx_taf` | TAF periods |
+| `wx_taf` | TAF periods (`ts_ns` is the forecast-valid time; numeric wind/visibility are plottable, `raw` is text) |
 | `wx_fd` | FD/FB levels (pre-retirement flights) |
-| `wx_model` | Per-minute HRRR/RAP interpolated values |
+| `wx_model` | Per-minute HRRR/RAP interpolated values (flight `ts_ns`) |
 | `wx_sample` | One row per UTC minute of the GPS track |
+
+Product tables store `ts_ns` so they appear in the viewer's Tables
+section and plot on the same time axis as GPS and JPI. METAR, ASOS, TAF,
+and FD times are already UTC and are not clock-aligned; `wx_sample` and
+`wx_model` use the flight clock and follow the Align toggle.
 
 `wx_sample` includes: effective altimeter (`altimeter_inhg`, `altimeter_source`
 =`asos1min` \| `metar_interp` \| `metar`, station id and distance);
@@ -110,7 +117,9 @@ altimeter and GPS-versus-model height are still stored.
 
 Metadata keys (`wx_version`, `wx_updated`, `wx_n_samples`, `wx_model`,
 `wx_notes`) use the `wx_` prefix. `analysis/db.py` lists `wx_` in
-`META_PREFIXES` so these tables are not treated as sensor streams.
+`META_PREFIXES` so these tables are not treated as sensor streams in
+the catalog. The viewer still lists them under Tables and offers their
+numeric columns as plot series.
 
 A rewrite drops every `wx_*` table and `wx_*` metadata key, then writes
 the new set in one transaction, the same pattern as `jpi_edm930`.
@@ -136,8 +145,19 @@ Kollsman stored in the cockpit at the time.
 The analysis viewer flight page shows a light weather panel (takeoff,
 cruise, landing) from `session_detail`. That payload reads `wx_sample`
 min/max/highest-altitude rows and `wx_*` metadata only — no extra heavy
-request and no scan of every GPS sample. Restart `kingfisher-viewer` after
-pulling a UI change. Do not change Caddy.
+request and no scan of every GPS sample.
+
+The same `wx_*` tables also appear in the Tables section. Click a column
+(for example `wx_sample.altimeter_inhg` or `wx_model.tmp_c`) to plot it
+against GPS or JPI on the shared time axis. The plot defaults to
+**Stacked**: series are grouped by unit (RPM, inHg, gph, g, °C, …) into
+separate panes that share the time axis, which is the useful view for
+timing alignment. **Overlay** puts them on one plot with independent
+y-axes. The toggle is remembered in the browser.
+
+The session list labels flights by takeoff and landing airport
+(`T74 to CXO`). Restart `kingfisher-viewer` after pulling a UI change.
+Do not change Caddy.
 
 ## First runs and backfill
 
@@ -147,7 +167,7 @@ HRRR analysis hours. Each wrfprs cycle is about 400 MB full; the
 byte-range subset used here is about 55 MB per hour for 1000–500 mb
 every 25 mb (TMP/U/V/HGT plus surface pressure). IEM text is negligible.
 
-A rough backfill of every flight in `flights/` is (unique HRRR hours) ×
-that subset size, plus a few seconds of decode per cycle on artoo. Report
-the estimate from a real 340/341 run before doing the rest. The Pi should
-not run a full backfill while the X1200 power issue is open.
+Typical first-pass cost is on the order of 7 GB and a couple of hours on
+artoo for the 2026 flying year, skipping desk, soak, and multi-day open
+sessions. The Pi should not run a full backfill while the X1200 power
+issue is open.
