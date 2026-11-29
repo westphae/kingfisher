@@ -29,7 +29,8 @@ from analysis.wx.const import (
     default_ledger_path,
 )
 from analysis.wx.iem import fetch_asos1min, fetch_fd, fetch_metars, fetch_tafs
-from analysis.wx.stations import nearest, station_ids
+from analysis.airports import detect_airports
+from analysis.wx.stations import load_catalog, nearest, prefer_station
 from analysis.wx.store import WxBundle, build_samples, read_version, write_bundle
 from analysis.wx.track import load_track
 
@@ -132,15 +133,63 @@ def _track_waypoints(track):
     return out
 
 
-def _metar_ids_for(track) -> list[str]:
+def _ends_and_catalog(db: Path, cache_dir: Path, conn=None):
+    """Airport ends plus the IEM/builtin station catalog."""
+    catalog = load_catalog(cache_dir)
+    close = False
+    if conn is None:
+        conn = _connect(db, write=False)
+        close = True
+    try:
+        ends = detect_airports(conn)
+    finally:
+        if close:
+            conn.close()
+    return ends, catalog
+
+
+def _metar_ids_for(track, ends=None, catalog=None) -> list[str]:
     ids: list[str] = []
     seen: set[str] = set()
-    for sample in _track_waypoints(track):
-        for st, _d in nearest(sample.lat, sample.lon, kind="metar", limit=6, max_km=250):
-            key = st.ident.lstrip("K")
-            if key not in seen:
+
+    def add(more: list[str]) -> None:
+        for key in more:
+            if key and key not in seen:
                 seen.add(key)
                 ids.append(key)
+
+    # Prefer the takeoff and landing field's own ASOS/AWOS when it exists.
+    if ends and ends.takeoff:
+        add(prefer_station(ends.takeoff.lid, ends.takeoff.lat, ends.takeoff.lon,
+                           kind="metar", catalog=catalog, limit=4))
+    if ends and ends.landing:
+        add(prefer_station(ends.landing.lid, ends.landing.lat, ends.landing.lon,
+                           kind="metar", catalog=catalog, limit=4))
+    for sample in _track_waypoints(track):
+        add(prefer_station(None, sample.lat, sample.lon, kind="metar",
+                           catalog=catalog, limit=4, max_km=250))
+    return ids
+
+
+def _taf_ids_for(track, ends=None, catalog=None) -> list[str]:
+    ids: list[str] = []
+    seen: set[str] = set()
+
+    def add(more: list[str]) -> None:
+        for key in more:
+            if key and key not in seen:
+                seen.add(key)
+                ids.append(key)
+
+    points = []
+    if ends and ends.takeoff:
+        points.append((ends.takeoff.lid, ends.takeoff.lat, ends.takeoff.lon))
+    if ends and ends.landing:
+        points.append((ends.landing.lid, ends.landing.lat, ends.landing.lon))
+    for sample in _track_waypoints(track)[:3]:
+        points.append((None, sample.lat, sample.lon))
+    for ident, lat, lon in points:
+        add(prefer_station(ident, lat, lon, kind="taf", catalog=catalog, limit=2, max_km=400))
     return ids
 
 
@@ -184,13 +233,15 @@ def enrich_one(
             "elapsed_s": round(time.monotonic() - t0, 2),
         }
 
-    metar_stations = _metar_ids_for(track)
+    ends, catalog = _ends_and_catalog(db, cache_dir)
+    metar_stations = _metar_ids_for(track, ends, catalog)
+    taf_stations = _taf_ids_for(track, ends, catalog)
     fd_stations = _fd_ids_for(track)
     if progress:
-        progress(f"{db.name}: METAR/TAF/ASOS {','.join(metar_stations)}")
+        progress(f"{db.name}: METAR/ASOS {','.join(metar_stations)} TAF {','.join(taf_stations)}")
     metars = fetch_metars(metar_stations, track.start, track.end, cache_dir, force=force)
     asos = fetch_asos1min(metar_stations, track.start, track.end, cache_dir, force=force)
-    tafs = fetch_tafs(metar_stations, track.start, track.end, cache_dir, force=force)
+    tafs = fetch_tafs(taf_stations or metar_stations, track.start, track.end, cache_dir, force=force)
     fds = []
     notes: list[str] = []
     if track.start < FD_RETIRED_UTC and fd_stations:

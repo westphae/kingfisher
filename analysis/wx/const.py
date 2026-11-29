@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Bump to force one re-enrichment of every flight DB that already has wx_*.
-WX_VERSION = 1
+WX_VERSION = 2
 
 # NWS retired the text FB/FD tables at 12:00 UTC on 3 November 2026 (SCN 26-47).
 FD_RETIRED_UTC = datetime(2026, 11, 3, 12, 0, 0, tzinfo=timezone.utc)

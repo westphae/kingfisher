@@ -11,11 +11,13 @@ from analysis.catalog import SessionEntry, inspect_db, load_catalog
 from analysis.clockalign import inspect_clock
 from analysis.wx.summary import session_weather
 from analysis.db import (
+    plottable_columns,
     CORE_CABIN,
     CORE_POD,
     OPTIONAL_POD,
     connect_ro,
     howgozit_tables,
+    weather_tables,
     list_tables,
     sensor_tables,
     table_columns,
@@ -137,6 +139,11 @@ def list_sessions(flights_dir: Path, catalog_path: Path) -> list[dict[str, Any]]
                     "tags": cached.get("tags") or [],
                     "missing_core_cabin": cached.get("missing_core_cabin") or [],
                     "missing_core_pod": cached.get("missing_core_pod") or [],
+                    "takeoff_ident": cached.get("takeoff_ident"),
+                    "landing_ident": cached.get("landing_ident"),
+                    "takeoff_name": cached.get("takeoff_name"),
+                    "landing_name": cached.get("landing_name"),
+                    "route": cached.get("route"),
                 }
             )
         rec.update(_cached_header(path, attempts.get(path.name, [])))
@@ -234,7 +241,7 @@ def session_detail(path: Path) -> dict[str, Any]:
                 (aligned_span[1] - aligned_span[0]) / 1e9 / 3600.0, 3
             )
         payload["tables"] = []
-        for t in sensors + howgozit_tables(tables):
+        for t in sensors + howgozit_tables(tables) + weather_tables(tables):
             cols = table_columns(conn, t)
             if "ts_ns" not in cols:
                 payload["tables"].append(
@@ -242,11 +249,13 @@ def session_detail(path: Path) -> dict[str, Any]:
                 )
                 continue
             a, b, n = _table_span_fast(conn, t)
-            plot_cols = [
-                c
-                for c in cols
-                if c not in SKIP_PLOT and not any(c.startswith(p) for p in SKIP_PLOT_PREFIX)
-            ]
+            plot_cols = plottable_columns(conn, t)
+            if not plot_cols:
+                plot_cols = [
+                    c
+                    for c in cols
+                    if c not in SKIP_PLOT and not any(c.startswith(p) for p in SKIP_PLOT_PREFIX)
+                ]
             payload["tables"].append(
                 {
                     "name": t,

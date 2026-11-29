@@ -8,6 +8,9 @@ from typing import Any
 from analysis.clockalign import load_clock
 from analysis.db import table_columns
 
+# IEM / product times are already UTC wall clock, not Pi CLOCK_REALTIME.
+UTC_CLOCK_TABLES = frozenset({"wx_metar", "wx_asos1min", "wx_taf", "wx_fd"})
+
 # Soft cap on SQL groups; two extrema per bucket → ~2× points out.
 DEFAULT_POINTS = 2500
 MAX_POINTS = 8000
@@ -40,6 +43,8 @@ def query_series(
         raise ValueError("t1 must be after t0")
 
     n = max(50, min(int(n), MAX_POINTS))
+    if table in UTC_CLOCK_TABLES:
+        align = False
     model = load_clock(conn) if align else None
     texpr = model.aligned_sql("ts_ns") if model is not None else "ts_ns"
     yexpr = f'"{column}"'

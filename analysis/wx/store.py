@@ -113,6 +113,10 @@ def _unix(dt: datetime) -> float:
     return dt.astimezone(timezone.utc).timestamp()
 
 
+def _ts_ns(dt: datetime) -> int:
+    return int(round(_unix(dt) * 1e9))
+
+
 def _station_elev_m(ident: str, metars: list[MetarObs]) -> float | None:
     known = lookup(ident)
     if known is not None:
@@ -540,6 +544,7 @@ def _insert_metars(conn: sqlite3.Connection, rows: list[MetarObs]) -> dict[tuple
         CREATE TABLE wx_metar (
             id INTEGER PRIMARY KEY,
             station TEXT NOT NULL,
+            ts_ns INTEGER NOT NULL,
             valid_unix REAL NOT NULL,
             lat REAL,
             lon REAL,
@@ -557,17 +562,19 @@ def _insert_metars(conn: sqlite3.Connection, rows: list[MetarObs]) -> dict[tuple
         """
     )
     conn.execute("CREATE INDEX wx_metar_valid ON wx_metar(station, valid_unix)")
+    conn.execute("CREATE INDEX wx_metar_ts ON wx_metar(ts_ns)")
     ids: dict[tuple[str, float], int] = {}
     for m in rows:
         cur = conn.execute(
             """
             INSERT INTO wx_metar(
-                station, valid_unix, lat, lon, elev_m, tmp_c, dewpoint_c,
+                station, ts_ns, valid_unix, lat, lon, elev_m, tmp_c, dewpoint_c,
                 wind_dir_deg, wind_kt, gust_kt, altimeter_inhg, slp_hpa, vis_sm, raw
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 m.station,
+                _ts_ns(m.valid),
                 _unix(m.valid),
                 m.lat,
                 m.lon,
@@ -595,6 +602,7 @@ def _insert_asos(
         CREATE TABLE wx_asos1min (
             id INTEGER PRIMARY KEY,
             station TEXT NOT NULL,
+            ts_ns INTEGER NOT NULL,
             valid_unix REAL NOT NULL,
             tmp_c REAL,
             dewpoint_c REAL,
@@ -607,6 +615,7 @@ def _insert_asos(
         """
     )
     conn.execute("CREATE INDEX wx_asos1min_valid ON wx_asos1min(station, valid_unix)")
+    conn.execute("CREATE INDEX wx_asos1min_ts ON wx_asos1min(ts_ns)")
     ids: dict[tuple[str, float], int] = {}
     for a in rows:
         elev = _station_elev_m(a.station, metars)
@@ -616,12 +625,13 @@ def _insert_asos(
         cur = conn.execute(
             """
             INSERT INTO wx_asos1min(
-                station, valid_unix, tmp_c, dewpoint_c, wind_dir_deg, wind_kt,
+                station, ts_ns, valid_unix, tmp_c, dewpoint_c, wind_dir_deg, wind_kt,
                 gust_kt, station_p_inhg, altimeter_inhg
-            ) VALUES (?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 a.station,
+                _ts_ns(a.valid),
                 _unix(a.valid),
                 a.tmp_c,
                 a.dewpoint_c,
@@ -642,6 +652,7 @@ def _insert_tafs(conn: sqlite3.Connection, rows: list[TafPeriod]) -> dict[tuple[
         CREATE TABLE wx_taf (
             id INTEGER PRIMARY KEY,
             station TEXT NOT NULL,
+            ts_ns INTEGER NOT NULL,
             issued_unix REAL NOT NULL,
             fx_valid_unix REAL NOT NULL,
             fx_end_unix REAL,
@@ -656,17 +667,19 @@ def _insert_tafs(conn: sqlite3.Connection, rows: list[TafPeriod]) -> dict[tuple[
         """
     )
     conn.execute("CREATE INDEX wx_taf_issued ON wx_taf(station, issued_unix)")
+    conn.execute("CREATE INDEX wx_taf_ts ON wx_taf(ts_ns)")
     ids: dict[tuple[str, float, float], int] = {}
     for t in rows:
         cur = conn.execute(
             """
             INSERT INTO wx_taf(
-                station, issued_unix, fx_valid_unix, fx_end_unix, ftype,
+                station, ts_ns, issued_unix, fx_valid_unix, fx_end_unix, ftype,
                 is_amendment, raw, wind_dir_deg, wind_kt, vis_sm, product_id
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 t.station,
+                _ts_ns(t.fx_valid),
                 _unix(t.issued),
                 _unix(t.fx_valid),
                 None if t.fx_end is None else _unix(t.fx_end),
@@ -689,6 +702,7 @@ def _insert_fds(conn: sqlite3.Connection, rows: list[FdLevel]) -> dict[tuple[str
         CREATE TABLE wx_fd (
             id INTEGER PRIMARY KEY,
             station TEXT NOT NULL,
+            ts_ns INTEGER NOT NULL,
             obtime_unix REAL NOT NULL,
             valid_unix REAL NOT NULL,
             level_ft INTEGER NOT NULL,
@@ -699,16 +713,18 @@ def _insert_fds(conn: sqlite3.Connection, rows: list[FdLevel]) -> dict[tuple[str
         """
     )
     conn.execute("CREATE INDEX wx_fd_valid ON wx_fd(station, valid_unix, level_ft)")
+    conn.execute("CREATE INDEX wx_fd_ts ON wx_fd(ts_ns)")
     ids: dict[tuple[str, float, int], int] = {}
     for f in rows:
         cur = conn.execute(
             """
             INSERT INTO wx_fd(
-                station, obtime_unix, valid_unix, level_ft, tmp_c, wind_dir_deg, wind_kt
-            ) VALUES (?,?,?,?,?,?,?)
+                station, ts_ns, obtime_unix, valid_unix, level_ft, tmp_c, wind_dir_deg, wind_kt
+            ) VALUES (?,?,?,?,?,?,?,?)
             """,
             (
                 f.station,
+                _ts_ns(f.valid),
                 _unix(f.obtime),
                 _unix(f.valid),
                 f.level_ft,
