@@ -50,9 +50,36 @@ def resolve_db(flights_dir: Path, name: str) -> Path:
     return path
 
 
+def _integer_pk(conn, table: str) -> str | None:
+    """Name of a single INTEGER PRIMARY KEY, which SQLite aliases to rowid."""
+    pks = [
+        (name, typ)
+        for _cid, name, typ, _notnull, _dflt, pk in conn.execute(f'PRAGMA table_info("{table}")')
+        if pk
+    ]
+    if len(pks) == 1 and (pks[0][1] or "").upper() in {"INTEGER", "INT", ""}:
+        return pks[0][0]
+    return None
+
+
 def _table_span_fast(conn, table: str) -> tuple[int | None, int | None, int]:
-    """Insert-order span via rowid — O(1), good enough for the browser."""
+    """Return (min_ts_ns, max_ts_ns, row_count) without a full IMU scan.
+
+    ``MAX(rowid)`` is O(1) and equals the row count when rowid is the
+    usual autoincrement id. It is *not* a count when ``ts_ns`` is the
+    INTEGER PRIMARY KEY (``wx_sample``): then rowid is a nanosecond
+    timestamp and must not be shown as the table size.
+    """
     try:
+        if _integer_pk(conn, table) == "ts_ns":
+            row = conn.execute(
+                f'SELECT MIN(ts_ns), MAX(ts_ns), COUNT(*) FROM "{table}"'
+            ).fetchone()
+            if not row or not row[2]:
+                return None, None, 0
+            a = int(row[0]) if row[0] is not None else None
+            b = int(row[1]) if row[1] is not None else None
+            return a, b, int(row[2])
         n = conn.execute(f'SELECT MAX(rowid) FROM "{table}"').fetchone()[0] or 0
         if not n:
             return None, None, 0
@@ -197,6 +224,7 @@ def _quick_header(path: Path, jpi_attempts: list | None = None) -> dict[str, Any
                 "jpi_edm930_captures",
                 "jpi_edm930_capture_ids",
                 "jpi_edm930_source",
+                "jpi_edm930_flight_id",
             )
             q = ",".join("?" * len(keys))
             for k, v in conn.execute(
@@ -213,6 +241,9 @@ def _quick_header(path: Path, jpi_attempts: list | None = None) -> dict[str, Any
                 elif str(k).startswith("jpi_edm930_"):
                     jpi_meta[k] = "" if v is None else str(v)
         extra["jpi"] = jpi_chip("jpi_edm930" in tables, jpi_meta, jpi_attempts)
+        fid = str(jpi_meta.get("jpi_edm930_flight_id") or "").strip()
+        if fid:
+            extra["flight_id"] = fid
     except Exception as e:  # noqa: BLE001
         extra["error"] = str(e)
         extra.setdefault("jpi", jpi_chip(False, {}, jpi_attempts))
@@ -244,8 +275,12 @@ def session_detail(path: Path) -> dict[str, Any]:
         for t in sensors + howgozit_tables(tables) + weather_tables(tables):
             cols = table_columns(conn, t)
             if "ts_ns" not in cols:
+                try:
+                    n = conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] or 0
+                except Exception:  # noqa: BLE001
+                    n = 0
                 payload["tables"].append(
-                    {"name": t, "rows": 0, "columns": cols, "plot": []}
+                    {"name": t, "rows": int(n), "columns": cols, "plot": []}
                 )
                 continue
             a, b, n = _table_span_fast(conn, t)
@@ -283,6 +318,12 @@ def session_detail(path: Path) -> dict[str, Any]:
         else:
             payload["sensor_attrs"] = []
         payload["weather"] = session_weather(conn)
+        if "metadata" in tables:
+            row = conn.execute(
+                "SELECT value FROM metadata WHERE key = 'jpi_edm930_flight_id'"
+            ).fetchone()
+            if row and str(row[0] or "").strip():
+                payload["flight_id"] = str(row[0]).strip()
     finally:
         conn.close()
     return payload

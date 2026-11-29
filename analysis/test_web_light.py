@@ -91,3 +91,51 @@ class ViewerLightTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TableSpanAndFlightHeaderTest(unittest.TestCase):
+    def test_wx_sample_row_count_uses_count_not_rowid(self):
+        """ts_ns INTEGER PRIMARY KEY makes rowid a timestamp; the UI must not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wx.db"
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE wx_sample (ts_ns INTEGER PRIMARY KEY, tmp_c REAL)")
+            conn.execute("CREATE TABLE wx_model (id INTEGER PRIMARY KEY, ts_ns INTEGER, tmp_c REAL)")
+            ts = 1795796436159622981
+            conn.execute("INSERT INTO wx_sample(ts_ns, tmp_c) VALUES (?, ?)", (ts, 9.5))
+            conn.execute("INSERT INTO wx_sample(ts_ns, tmp_c) VALUES (?, ?)", (ts + 60_000_000_000, 9.6))
+            conn.execute("INSERT INTO wx_model(ts_ns, tmp_c) VALUES (?, ?)", (ts, 9.5))
+            conn.commit()
+            a, b, n = browse._table_span_fast(conn, "wx_sample")
+            self.assertEqual(n, 2)
+            self.assertLess(n, 10_000)
+            self.assertEqual(a, ts)
+            self.assertEqual(b, ts + 60_000_000_000)
+            _, _, n_model = browse._table_span_fast(conn, "wx_model")
+            self.assertEqual(n_model, 1)
+            conn.close()
+
+    def test_session_detail_includes_flight_id_and_wx_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "20261127T161850Z_n456t.db"
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE gps (ts_ns INTEGER, lat REAL, lon REAL, alt_msl REAL, speed REAL)")
+            t0 = 1795796331194489510
+            conn.execute("INSERT INTO gps VALUES (?, 30.35, -95.42, 100, 1)", (t0,))
+            conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("INSERT INTO metadata VALUES ('jpi_edm930_flight_id', '340')")
+            conn.execute("CREATE TABLE wx_sample (ts_ns INTEGER PRIMARY KEY, tmp_c REAL)")
+            conn.execute("INSERT INTO wx_sample VALUES (?, 9.5)", (t0 + 10**11,))
+            conn.execute("INSERT INTO wx_sample VALUES (?, 9.6)", (t0 + 2 * 10**11,))
+            conn.execute(
+                "CREATE TABLE wx_metar (id INTEGER PRIMARY KEY, station TEXT, ts_ns INTEGER, tmp_c REAL)"
+            )
+            conn.execute("INSERT INTO wx_metar (station, ts_ns, tmp_c) VALUES ('KT74', ?, 10)", (t0,))
+            conn.commit()
+            conn.close()
+            with mock.patch("analysis.browse.session_weather", return_value={}):
+                detail = browse.session_detail(path)
+            self.assertEqual(detail["flight_id"], "340")
+            by = {t["name"]: t for t in detail["tables"]}
+            self.assertEqual(by["wx_sample"]["rows"], 2)
+            self.assertEqual(by["wx_metar"]["rows"], 1)

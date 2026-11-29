@@ -69,9 +69,17 @@ def chip(has_table: bool, meta: dict | None, attempts: list | None) -> dict:
         key = (str(attempt.get("jpi_file") or ""), str(attempt.get("jpi_flight_id") or ""))
         latest[key] = attempt
     refused = [row for row in latest.values() if row.get("status") in ("refused", "overlap")]
+    fid = str(meta.get("jpi_edm930_flight_id") or "").strip()
     if n >= 1:
-        label = "JPI" if n == 1 else f"JPI ×{n}"
+        if fid and n == 1:
+            label = f"JPI {fid}"
+        elif fid:
+            label = f"JPI {fid} ×{n}"
+        else:
+            label = "JPI" if n == 1 else f"JPI ×{n}"
         title = f"{n} JPI capture" + ("s" if n != 1 else "") + " merged"
+        if fid:
+            title = f"JPI flight {fid}; " + title
         if refused:
             title += f"; {len(refused)} refused or overlapping"
         return {
@@ -79,8 +87,9 @@ def chip(has_table: bool, meta: dict | None, attempts: list | None) -> dict:
             "label": label,
             "title": title,
             "captures": n,
+            "flight_id": fid or None,
         }
     if refused:
         reason = str(refused[-1].get("reason") or "merge refused")
-        return {"state": "refused", "label": "JPI refused", "title": reason, "captures": 0}
-    return {"state": "none", "label": "no JPI", "title": "No engine data merged", "captures": 0}
+        return {"state": "refused", "label": "JPI refused", "title": reason, "captures": 0, "flight_id": fid or None}
+    return {"state": "none", "label": "no JPI", "title": "No engine data merged", "captures": 0, "flight_id": fid or None}

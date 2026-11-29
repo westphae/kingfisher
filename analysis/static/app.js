@@ -162,7 +162,7 @@
       const jpiCls = jpi.state === "ok" || jpi.state === "multi" ? "flight" : jpi.state === "refused" ? "bad" : "dim";
       return `<button type="button" class="sess${s.file === activeFile ? " active" : ""}" data-file="${esc(s.file)}">
         <div class="when">${esc(when)} <span class="badge ${s.class === "flight" ? "flight" : ""}">${esc(s.class)}</span> <span class="badge ${jpiCls}" title="${esc(jpi.title || "")}">${esc(jpi.label || "no JPI")}</span>${route ? ` <span class="route">${esc(route)}</span>` : ""}</div>
-        <div class="sub">${esc(s.file.replace(/_n456t\.db$/, ""))} ${gs} ${dur}</div>
+        <div class="sub">${s.flight_id || (s.jpi && s.jpi.flight_id) ? `Flight ${esc(s.flight_id || s.jpi.flight_id)} · ` : ""}${esc(s.file.replace(/_n456t\.db$/, ""))} ${gs} ${dur}</div>
         ${note ? `<div class="sub">${note}</div>` : ""}
       </button>`;
     }).join("") || `<p class="dim">No sessions match.</p>`;
@@ -227,8 +227,11 @@
     }
     current = await r.json();
     const clock = current.clock || {};
+    const flightNo = current.flight_id || (current.jpi && current.jpi.flight_id) || "";
+    const route = current.route || "";
     const bits = [
-      current.route || current.class,
+      current.class,
+      file.replace(/\.db$/, ""),
       current.true_start_utc || current.start_utc,
       current.plot_t1_utc ? `→ ${current.plot_t1_utc}` : "",
       current.max_gs != null ? `max gs ${Math.round(current.max_gs)} kt` : "",
@@ -237,7 +240,9 @@
       (current.notes || current.notes_preview || "").split("\n")[0].slice(0, 100),
     ].filter(Boolean);
     document.getElementById("detailMeta").textContent = bits.join(" · ");
-    document.getElementById("detailTitle").textContent = file.replace(/\.db$/, "");
+    document.getElementById("detailTitle").textContent = flightNo
+      ? (route ? `Flight ${flightNo} · ${route}` : `Flight ${flightNo}`)
+      : (route || file.replace(/\.db$/, ""));
 
     const issues = [...(clock.issues || [])];
     if (current.missing_core_cabin?.length) issues.push("missing cabin: " + current.missing_core_cabin.join(", "));
