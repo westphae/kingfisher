@@ -89,6 +89,27 @@ def _span_fast(conn: sqlite3.Connection, table: str) -> tuple[int | None, int | 
     return first, last, int(n)
 
 
+# Enough GPS samples to see any flight or taxi lasting more than a minute,
+# without reading the whole gps table (hundreds of MB on a long session).
+MAX_GS_SAMPLES = 4000
+
+
+def _sampled_max(conn: sqlite3.Connection, table: str, col: str, n_rows: int) -> float | None:
+    """MAX(col) over at most MAX_GS_SAMPLES rows spread evenly by rowid.
+
+    Each sample is a rowid seek, so the cost is bounded by the sample count,
+    not the table size. Small tables are read in full.
+    """
+    if n_rows <= MAX_GS_SAMPLES:
+        return conn.execute(f'SELECT MAX("{col}") FROM "{table}"').fetchone()[0]
+    step = max(1, n_rows // MAX_GS_SAMPLES)
+    return conn.execute(
+        f"""WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i + ? FROM r WHERE i + ? <= ?)
+        SELECT MAX("{col}") FROM "{table}" WHERE rowid IN (SELECT i FROM r)""",
+        (step, step, n_rows),
+    ).fetchone()[0]
+
+
 def inspect_db(db_path: Path) -> SessionEntry:
     size_mb = db_path.stat().st_size / 1e6
     entry = SessionEntry(
@@ -159,7 +180,7 @@ def inspect_db(db_path: Path) -> SessionEntry:
                 cols = table_columns(conn, "gps")
                 scol = gps_speed_col(cols)
                 if scol and n:
-                    mx = conn.execute(f'SELECT MAX("{scol}") FROM gps').fetchone()[0]
+                    mx = _sampled_max(conn, "gps", scol, n)
                     if mx is not None:
                         # speed_mps → kt if clearly SI
                         mx = float(mx)

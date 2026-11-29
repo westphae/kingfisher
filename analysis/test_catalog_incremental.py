@@ -88,5 +88,19 @@ class CatalogIncrementalTest(unittest.TestCase):
         self.assertEqual(st["n_inspected"], 2)
 
 
+class SampledMaxTest(unittest.TestCase):
+    def test_sampled_max_sees_a_sustained_flight_in_a_long_table(self):
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE gps (ts_ns INTEGER, speed_mps REAL)")
+        n = 200_000  # 10 Hz for 5.5 h
+        # One minute at 60 m/s in the middle; a single-sample spike is not required to show.
+        fast = range(n // 2, n // 2 + 600)
+        conn.executemany(
+            "INSERT INTO gps VALUES (?, ?)",
+            ((i, 60.0 if i in fast else 0.3) for i in range(n)),
+        )
+        self.assertEqual(catalog._sampled_max(conn, "gps", "speed_mps", n), 60.0)
+
+
 if __name__ == "__main__":
     unittest.main()
