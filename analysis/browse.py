@@ -9,6 +9,7 @@ from typing import Any
 
 from analysis.catalog import SessionEntry, inspect_db, load_catalog
 from analysis.clockalign import inspect_clock
+from analysis.wx.summary import session_weather
 from analysis.db import (
     CORE_CABIN,
     CORE_POD,
@@ -272,6 +273,7 @@ def session_detail(path: Path) -> dict[str, Any]:
             ]
         else:
             payload["sensor_attrs"] = []
+        payload["weather"] = session_weather(conn)
     finally:
         conn.close()
     return payload

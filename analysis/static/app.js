@@ -222,6 +222,7 @@
     alignEl.checked = true;
     alignEl.disabled = !clock.needs_align;
     document.getElementById("engineBox").hidden = true;
+    renderWeather(current.weather);
 
     fullT0 = current.plot_t0_ns;
     fullT1 = current.plot_t1_ns;
@@ -237,6 +238,64 @@
 
   const engineBox = document.getElementById("engineBox");
   const engineDlg = document.getElementById("engineDlg");
+
+
+  function fmtNum(v, digits, unit) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "—";
+    const n = Number(v);
+    const s = n.toFixed(digits);
+    return unit ? s + " " + unit : s;
+  }
+
+  function renderWeather(wx) {
+    const box = document.getElementById("weatherBox");
+    if (!wx || !wx.n_samples) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const badge = document.getElementById("weatherModel");
+    badge.textContent = (wx.model && wx.model !== "none") ? wx.model : "airport only";
+    badge.className = "badge dim";
+    const notes = [];
+    if (wx.n_samples) notes.push(wx.n_samples + " one-minute samples");
+    if (wx.updated) notes.push("updated " + wx.updated);
+    if (wx.notes) notes.push(wx.notes);
+    document.getElementById("weatherNotes").textContent = notes.join("  ");
+    const rows = [];
+    function addSection(title, rec, lines) {
+      if (!rec) return;
+      rows.push(`<tr><th colspan="2">${title}</th></tr>`);
+      for (const [k, v] of lines) {
+        if (v === null || v === undefined || v === "") continue;
+        rows.push(`<tr><td>${k}</td><td>${v}</td></tr>`);
+      }
+    }
+    addSection("Takeoff", wx.takeoff, [
+      ["station", wx.takeoff && [wx.takeoff.station, wx.takeoff.station_km != null ? `(${Number(wx.takeoff.station_km).toFixed(1)} km)` : ""].filter(Boolean).join(" ")],
+      ["altimeter", wx.takeoff && wx.takeoff.altimeter_inhg != null ? `${Number(wx.takeoff.altimeter_inhg).toFixed(2)} inHg${wx.takeoff.altimeter_source ? " (" + wx.takeoff.altimeter_source + ")" : ""}` : null],
+      ["temperature", wx.takeoff && wx.takeoff.tmp_c != null ? `${Number(wx.takeoff.tmp_c).toFixed(1)} °C` : null],
+      ["wind", wx.takeoff && wx.takeoff.wind],
+      ["density alt", wx.takeoff && wx.takeoff.field_density_alt_ft != null ? `${Math.round(wx.takeoff.field_density_alt_ft)} ft` : null],
+    ]);
+    addSection("Cruise", wx.cruise, [
+      ["GPS alt", wx.cruise && wx.cruise.alt_msl_ft != null ? `${Math.round(wx.cruise.alt_msl_ft)} ft` : null],
+      ["altimeter", wx.cruise && wx.cruise.altimeter_inhg != null ? `${Number(wx.cruise.altimeter_inhg).toFixed(2)} inHg` : null],
+      ["JPI OAT", wx.cruise && wx.cruise.jpi_oat_c != null ? `${Number(wx.cruise.jpi_oat_c).toFixed(1)} °C` + (wx.cruise.jpi_isa_dev_c != null ? `  (ISA ${wx.cruise.jpi_isa_dev_c >= 0 ? "+" : ""}${Number(wx.cruise.jpi_isa_dev_c).toFixed(1)})` : "") : null],
+      ["model OAT", wx.cruise && wx.cruise.model_tmp_c != null ? `${Number(wx.cruise.model_tmp_c).toFixed(1)} °C` + (wx.cruise.model_isa_dev_c != null ? `  (ISA ${wx.cruise.model_isa_dev_c >= 0 ? "+" : ""}${Number(wx.cruise.model_isa_dev_c).toFixed(1)})` : "") : null],
+      ["model wind", wx.cruise && wx.cruise.model_wind],
+      ["GPS − model height", wx.cruise && wx.cruise.gps_minus_model_hgt_ft != null ? `${Math.round(wx.cruise.gps_minus_model_hgt_ft)} ft` : null],
+      ["GPS − model PA", wx.cruise && wx.cruise.gps_minus_model_palt_ft != null ? `${Math.round(wx.cruise.gps_minus_model_palt_ft)} ft` : (wx.cruise && wx.cruise.alt_msl_ft != null && wx.cruise.model_press_alt_ft != null ? `${Math.round(wx.cruise.alt_msl_ft - wx.cruise.model_press_alt_ft)} ft` : null)],
+      ["GPS − baro", wx.cruise && wx.cruise.gps_minus_baro_ft != null ? `${Math.round(wx.cruise.gps_minus_baro_ft)} ft` : null],
+    ]);
+    addSection("Landing", wx.landing, [
+      ["station", wx.landing && [wx.landing.station, wx.landing.station_km != null ? `(${Number(wx.landing.station_km).toFixed(1)} km)` : ""].filter(Boolean).join(" ")],
+      ["altimeter", wx.landing && wx.landing.altimeter_inhg != null ? `${Number(wx.landing.altimeter_inhg).toFixed(2)} inHg${wx.landing.altimeter_source ? " (" + wx.landing.altimeter_source + ")" : ""}` : null],
+      ["temperature", wx.landing && wx.landing.tmp_c != null ? `${Number(wx.landing.tmp_c).toFixed(1)} °C` : null],
+      ["wind", wx.landing && wx.landing.wind],
+    ]);
+    document.getElementById("weatherTable").innerHTML = rows.join("");
+  }
 
   async function loadEngine(file) {
     engineBox.hidden = false;
