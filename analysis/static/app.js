@@ -111,6 +111,8 @@
     if (lc.endsWith("_pa") && !lc.endsWith("_span")) return { mul: 1, unit: "Pa" };
     if (lc.endsWith("_mb") || lc.endsWith("_hpa")) return { mul: 1, unit: "mb" };
     if (lc.endsWith("_pct") || lc.endsWith("_percent")) return { mul: 1, unit: "%" };
+    if (lc === "core_a" || lc.endsWith("_current_a")) return { mul: 1, unit: "A" };
+    if (lc.endsWith("_v")) return { mul: 1, unit: "V" };
     return { mul: 1, unit: "" };
   }
 

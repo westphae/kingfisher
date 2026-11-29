@@ -102,6 +102,9 @@ func TestParsePMIC(t *testing.T) {
 	if !approx(m["VDD_CORE_V"], 0.8555547) {
 		t.Fatalf("VDD_CORE_V=%v", m["VDD_CORE_V"])
 	}
+	if !approx(m["VDD_CORE_A"], 1.09839) {
+		t.Fatalf("VDD_CORE_A=%v", m["VDD_CORE_A"])
+	}
 	if !approx(m["BATT_V"], 2.983758) {
 		t.Fatalf("BATT_V=%v", m["BATT_V"])
 	}
@@ -113,7 +116,7 @@ func TestCollectVcgencmd(t *testing.T) {
 		case "get_throttled":
 			return "throttled=0x50005\n", nil
 		case "pmic_read_adc":
-			return "     EXT5V_V volt(24)=4.85000000V\n  VDD_CORE_V volt(15)=0.80000000V\n", nil
+			return "     EXT5V_V volt(24)=4.85000000V\n  VDD_CORE_V volt(15)=0.80000000V\n  VDD_CORE_A current(7)=1.25000000A\n", nil
 		}
 		return "", errors.New("unknown")
 	}
@@ -121,6 +124,12 @@ func TestCollectVcgencmd(t *testing.T) {
 	collectVcgencmd(context.Background(), vals, vc)
 	if !approx(vals["supply_v"], 4.85) {
 		t.Fatalf("supply_v=%v", vals["supply_v"])
+	}
+	if !approx(vals["core_v"], 0.8) {
+		t.Fatalf("core_v=%v", vals["core_v"])
+	}
+	if !approx(vals["core_a"], 1.25) {
+		t.Fatalf("core_a=%v", vals["core_a"])
 	}
 	// 0x50005 = undervolt_now|throttled_now|undervolt_since_boot|throttled_since_boot.
 	for _, k := range []string{"undervolt_now", "throttled_now", "undervolt_since_boot", "throttled_since_boot"} {

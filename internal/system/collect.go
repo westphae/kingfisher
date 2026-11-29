@@ -1,12 +1,16 @@
 // Package system publishes a `system` virtual device carrying Raspberry Pi
-// host telemetry: supply voltage, throttle/undervoltage flags, CPU
-// temperature/load/frequency, memory, disk, and cooling. It follows the
-// same hub → flight-DB path as every sensor source (see internal/live).
+// host telemetry: supply voltage, core voltage and current, throttle and
+// undervoltage flags, CPU temperature/load/frequency, memory, disk, and
+// cooling. It follows the same hub → flight-DB path as every sensor source
+// (see internal/live).
 //
-// Collectors read /proc and /sys (fork-free); the supply voltage and the
-// sticky throttle bits come from vcgencmd (see vcgencmd.go). Parsing is
-// split into pure functions so it can be unit-tested off-hardware; the
-// glue that reads real paths is exercised live on the Pi.
+// Collectors read /proc and /sys (fork-free); the supply rail, core
+// current, and sticky throttle bits come from vcgencmd (see vcgencmd.go).
+// Parsing is split into pure functions so it can be unit-tested
+// off-hardware; the glue that reads real paths is exercised live on the Pi.
+//
+// New channels are added with ALTER TABLE on the next flush (EnsureTable),
+// so older flight DBs keep loading; existing rows leave the new column NULL.
 package system
 
 import (

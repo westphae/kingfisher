@@ -100,6 +100,9 @@ func collectVcgencmd(ctx context.Context, vals map[string]float64, vc vcRunner) 
 		if v, ok := rails["VDD_CORE_V"]; ok {
 			vals["core_v"] = v
 		}
+		if v, ok := rails["VDD_CORE_A"]; ok {
+			vals["core_a"] = v // VDD_CORE current, amperes
+		}
 		if v, ok := rails["BATT_V"]; ok {
 			vals["rtc_batt_v"] = v // RTC coin cell health
 		}

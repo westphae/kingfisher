@@ -31,6 +31,7 @@ func TestSystemOverviewCells(t *testing.T) {
 	vm := newDisplayVM(t)
 	cases := map[string]string{
 		`window.D.formatOverviewCell('system','supply_v',5.0276,{})`:            "5.03 V",
+		`window.D.formatOverviewCell('system','core_a',1.09839,{})`:             "1.10 A",
 		`window.D.formatOverviewCell('system','cpu_temp_c',51.8,{})`:            "52°C",
 		`window.D.formatOverviewCell('system','undervolt_now',0,{})`:            "✓",
 		`window.D.formatOverviewCell('system','undervolt_now',1,{})`:            "⚠",
@@ -82,6 +83,12 @@ func TestSystemDetailLabelsAndFormat(t *testing.T) {
 	vm := newDisplayVM(t)
 	if got := evalStr(t, vm, `window.D.channelLabel('system','supply_v')`); got != "Supply (5V rail)" {
 		t.Errorf("supply_v label = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.channelLabel('system','core_a')`); got != "Core current" {
+		t.Errorf("core_a label = %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatValue('system','core_a',1.09839,{}).text`); got != "1.098 A" {
+		t.Errorf("core_a value = %q", got)
 	}
 	if got := evalStr(t, vm, `window.D.formatValue('system','cpu_temp_c',51.8,{}).text`); got != "51.8 °C" {
 		t.Errorf("cpu_temp_c value = %q", got)

@@ -57,7 +57,7 @@ const KFDisplay = (function () {
   ];
 
   const SYSTEM_SORT = [
-    'supply_v', 'core_v', 'rtc_batt_v',
+    'supply_v', 'core_v', 'core_a', 'rtc_batt_v',
     'undervolt_now', 'throttled_now', 'freq_capped_now', 'soft_temp_now',
     'undervolt_since_boot', 'throttled_since_boot', 'freq_capped_since_boot', 'soft_temp_since_boot',
     'throttled_bits',
@@ -647,6 +647,7 @@ const KFDisplay = (function () {
     system: {
       supply_v: { label: 'Supply (5V rail)', fmt(v) { return `${fmtNum(v, 2)} V`; } },
       core_v: { label: 'Core voltage', fmt(v) { return `${fmtNum(v, 3)} V`; } },
+      core_a: { label: 'Core current', fmt(v) { return `${fmtNum(v, 3)} A`; } },
       rtc_batt_v: { label: 'RTC battery', fmt(v) { return `${fmtNum(v, 2)} V`; } },
       undervolt_now: { label: 'Undervoltage (now)', fmt: fmtFlagNow },
       throttled_now: { label: 'Throttled (now)', fmt: fmtFlagNow },
@@ -1187,6 +1188,7 @@ const KFDisplay = (function () {
     const n = Number(value);
     switch (channel) {
       case 'supply_v': case 'core_v': case 'rtc_batt_v': return fmtOverviewNum(n, 2) + ' V';
+      case 'core_a': return fmtOverviewNum(n, 2) + ' A';
       case 'cpu_temp_c': case 'nvme_temp_c': return fmtOverviewNum(n, 0) + '°C';
       case 'fan_rpm': return fmtOverviewNum(n, 0);
       case 'cpu_freq_mhz': return fmtOverviewNum(n / 1000, 1) + ' GHz';
