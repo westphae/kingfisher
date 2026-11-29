@@ -210,8 +210,13 @@ def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry
     An entry is reused when its stored ``stamp`` (mtime:size) still matches
     the file. Entries from a catalog written before stamps existed are
     reused when the file is not newer than that catalog. Entries for
-    deleted DBs are dropped. Returns the entries and a small stats dict.
+    deleted DBs are dropped. A session the recorder still has open is not
+    inspected (its gps table grows all day and MAX(speed) scans it); it
+    keeps any previous entry and is classified once it goes quiet.
+    Returns the entries and a small stats dict.
     """
+    from analysis.jpi.auto import _live_names
+
     flights_dir = Path(flights_dir)
     out_path = Path(out_path)
     old: dict[str, dict[str, Any]] = {}
@@ -230,8 +235,10 @@ def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry
         except ValueError:
             gen_ts = None
     entries: list[SessionEntry] = []
-    stats = {"n_dbs": 0, "n_inspected": 0, "n_reused": 0}
-    for path in sorted(flights_dir.glob("*.db")):
+    stats = {"n_dbs": 0, "n_inspected": 0, "n_reused": 0, "n_live": 0}
+    paths = sorted(flights_dir.glob("*.db"))
+    live = _live_names(paths)
+    for path in paths:
         stats["n_dbs"] += 1
         try:
             st = path.stat()
@@ -246,6 +253,12 @@ def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry
         if reuse:
             entries.append(_entry_from_json(prev, stamp))
             stats["n_reused"] += 1
+            continue
+        if path.name in live:
+            stats["n_live"] += 1
+            if prev is not None:
+                # Keep the old stamp so it is inspected once it is finished.
+                entries.append(_entry_from_json(prev, prev.get("stamp") or "live"))
             continue
         entries.append(inspect_db(path))
         stats["n_inspected"] += 1

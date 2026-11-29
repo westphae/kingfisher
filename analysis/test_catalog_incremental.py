@@ -87,6 +87,16 @@ class CatalogIncrementalTest(unittest.TestCase):
         self.assertEqual({e.file: e.class_ for e in entries}["a.db"], "flight")
         self.assertEqual(st["n_inspected"], 2)
 
+    def test_live_session_is_not_inspected(self) -> None:
+        _flight_db(self.flights / "a.db", 60.0)
+        _flight_db(self.flights / "b.db", 60.0)
+        (self.flights / "b.db-wal").write_bytes(b"x")  # recorder has it open
+        with mock.patch.object(catalog, "inspect_db", side_effect=catalog.inspect_db) as insp:
+            entries, st = catalog.update_catalog(self.flights, self.out)
+        self.assertEqual([c.args[0].name for c in insp.call_args_list], ["a.db"])
+        self.assertEqual([e.file for e in entries], ["a.db"])
+        self.assertEqual(st["n_live"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -88,7 +88,7 @@ def cmd_catalog(args: argparse.Namespace) -> int:
         entries, st = update_catalog(flights, out)
         print(
             f"catalog: {st['n_dbs']} flight DB(s), {st['n_inspected']} inspected, "
-            f"{st['n_reused']} reused",
+            f"{st['n_reused']} reused, {st['n_live']} live skipped",
             file=sys.stderr,
         )
     else:
