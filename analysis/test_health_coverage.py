@@ -109,6 +109,13 @@ class WeatherHealthTest(unittest.TestCase):
         self.assertGreater(h.weather.get("n_samples", 0), 0)
         self.assertIn("wx_metar", h.weather.get("products") or {})
         self.assertNotIn("coverage=early_end", h.notes)
+        by = {th.table: th for th in h.tables}
+        self.assertIn("wx_sample", by)
+        self.assertIn("wx_metar", by)
+        self.assertGreater(by["wx_sample"].rows, 0)
+        self.assertEqual(by["wx_sample"].grade, "ok")
+        self.assertEqual(by["wx_metar"].grade, "ok")
+        self.assertEqual(by["wx_metar"].rows, 1)
 
 
 if __name__ == "__main__":

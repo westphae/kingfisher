@@ -162,8 +162,16 @@ def _table_health(
     th = TableHealth(table=table)
     tmin, tmax, n = table_span(conn, table)
     th.rows = n
-    if n < 2 or tmin is None or tmax is None:
+    weather = table.startswith("wx_")
+    if n == 0 or tmin is None or tmax is None:
+        # A single weather observation is still coverage; IMU tables need a span.
+        if weather and n >= 1:
+            th.grade = "ok"
+            return th
         th.grade = "empty"
+        return th
+    if n < 2:
+        th.grade = "ok" if weather else "empty"
         return th
 
     # Pre-session backlog (common for pod when powered before hub).
@@ -210,10 +218,28 @@ def _table_health(
     th.gaps_gt_thr = int(np.sum(d > thr_s))
     th.gap_pct = 100.0 * th.gaps_gt_thr / len(d) if len(d) else 0.0
 
-    # Grade (1 Hz battery tolerates longer holes than IMU/baro)
-    slow = table in ("bq27441", "geo", "ups", "system", "clock_offsets")
+    # Grade (1 Hz battery tolerates longer holes than IMU/baro).
+    # wx_sample / wx_model are one-per-minute flight rows; METAR, TAF and FD
+    # are irregular observation tables and must not be judged on IMU gaps.
+    weather = table.startswith("wx_")
+    periodic_wx = table in {"wx_sample", "wx_model"}
+    if weather and not periodic_wx:
+        th.grade = "ok"
+        return th
+    if periodic_wx and not th.expected_hz:
+        th.expected_hz = 1.0 / 60.0
+        nominal_ms = 1000.0 / th.expected_hz
+        th.gap_threshold_ms = max(3.0 * nominal_ms, 250.0)
+        thr_s = th.gap_threshold_ms / 1000.0
+        th.gaps_gt_thr = int(np.sum(d > thr_s))
+        th.gap_pct = 100.0 * th.gaps_gt_thr / len(d) if len(d) else 0.0
+    slow = table in ("bq27441", "geo", "ups", "system", "clock_offsets") or periodic_wx
     bad_gap = 300.0 if slow else 60.0
     warn_gap = 30.0 if slow else 5.0
+    if periodic_wx:
+        # A 3-minute hole in the 1-minute series is a warn; 10 minutes is bad.
+        warn_gap = 180.0
+        bad_gap = 600.0
     if th.max_gap_s is not None and th.max_gap_s > bad_gap:
         th.grade = "bad"
     elif th.gap_pct > 1.0 or (th.max_gap_s is not None and th.max_gap_s > warn_gap):
@@ -448,12 +474,19 @@ def analyze_health(db_path: Path, *, max_rows: int = 400_000) -> SessionHealth:
                 sess_ns / 1e9, tz=timezone.utc
             ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        sensors = sensor_tables(list_tables(conn))
+        all_tables = list_tables(conn)
+        sensors = sensor_tables(all_tables)
         sh.missing_core_cabin = [t for t in CORE_CABIN if t not in sensors]
         sh.missing_core_pod = [t for t in CORE_POD if t not in sensors]
 
-        for t in sensors:
-            th = _table_health(conn, t, session_ns=sess_ns, max_rows=max_rows)
+        # wx_* are excluded from sensor_tables (META_PREFIXES) so the catalog
+        # does not treat them as IMU streams. They still belong in the health
+        # table list, after the sensors, with 1-minute-appropriate grading.
+        for t in sensors + weather_tables(all_tables):
+            # Weather is a post-hoc product: grade its own timeline, not the
+            # hub session-start cutoff used for pod backlog.
+            window = None if t.startswith("wx_") else sess_ns
+            th = _table_health(conn, t, session_ns=window, max_rows=max_rows)
             sh.tables.append(th)
             if t in PODISH:
                 sh.pre_session_pod_rows += th.rows_pre_session
