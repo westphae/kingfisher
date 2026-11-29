@@ -25,6 +25,7 @@ Outputs:
 | Noise study | `~/kingfisher/analysis-cache/noise/` + `docs/analysis/sensor_noise.md` |
 | Engine review | `~/kingfisher/analysis-cache/engine/` |
 | JPI ingest ledger | `~/kingfisher/engine/ingest.json` |
+| Weather cache / ledger | `~/kingfisher/weather/` (`docs/analysis/weather.md`) |
 | Full plan | [`PLAN.md`](PLAN.md) |
 | Ledger (git) | `docs/analysis/ledger.md` |
 | Web UI | `analyze_flights.py serve` → http://0.0.0.0:8765 |
@@ -41,6 +42,8 @@ uv run --project analysis python scripts/analyze_flights.py report
 uv run --project analysis python scripts/analyze_flights.py cal-accel --json ~/kingfisher/calibration/cabin_accel_….json --plot
 uv run --project analysis python scripts/analyze_flights.py perf --file ~/kingfisher/flights/<session>.db
 uv run --project analysis python scripts/analyze_flights.py jpi-auto
+uv run --project analysis python scripts/analyze_flights.py wx-auto
+uv run --project analysis python scripts/analyze_flights.py wx-auto --db <session>.db
 uv run --project analysis python scripts/analyze_flights.py engine --db ~/kingfisher/flights/<session>.db
 uv run --project analysis python scripts/analyze_flights.py engine --all
 uv run --project analysis python scripts/analyze_flights.py serve
@@ -53,7 +56,7 @@ uv run --project analysis python scripts/analyze_flights.py windows --file 20260
 uv run --project analysis python scripts/analyze_flight_sampling.py --help
 ```
 
-Dependencies (locked in root `uv.lock`): Python ≥3.11, `numpy`, `matplotlib`, `pyarrow`, `pandas`.
+Dependencies (locked in root `uv.lock`): Python ≥3.11, `numpy`, `matplotlib`, `pyarrow`, `pandas`, plus `eccodeslib` / `eccodes` / `cfgrib` / `xarray` / `herbie-data` for HRRR/RAP (aarch64 wheels; see [`weather.md`](weather.md)).
 
 ## Layout
 
@@ -70,11 +73,14 @@ docs/analysis/
   analysis-cache/         # regenerable JSON
   imu_tempcal/            # bias/TCO experiments
   engine/                 # raw U*.JPI, ingest.json, limits.json
-  weather/                # planned: METAR/TAF/winds aloft/turb
+  weather/                # IEM/GRIB cache + ledger.json (see weather.md)
 ```
 
-Recording stays on the Pi. Heavy modeling can run on a workstation against an
-`rsync`/`scp` of `flights/` (and later `engine/`, `weather/`).
+Recording stays on the Pi. The analysis code itself is host-agnostic: the
+same commands run on kf-pi, artoo, or another server, with paths from flags
+or `KINGFISHER_FLIGHTS_DIR` / `KINGFISHER_WX_CACHE` / `KINGFISHER_WX_LEDGER`.
+For now, run the heavy weather step (HRRR/RAP) on artoo because of the
+X1200 power issue, then sync `wx_*` tables back. See [`weather.md`](weather.md).
 
 ## Web browser
 

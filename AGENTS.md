@@ -57,6 +57,19 @@ deliberately not behind Caddy; do not change Caddy or kingfisher's server
 config for it without Eric's yes. Restarting the viewer is fine;
 `kingfisher.service` (the recorder) is never stopped.
 
+
+Weather enrichment is `wx-auto` (`docs/analysis/weather.md`). The same
+code runs on kf-pi, artoo, or any associated server; paths come from
+`--flights-dir` / `--cache` / `--ledger` or `KINGFISHER_FLIGHTS_DIR` /
+`KINGFISHER_WX_CACHE` / `KINGFISHER_WX_LEDGER`. There is no artoo-only
+code path. For now, run the HRRR/RAP step on artoo and sync `wx_*`
+tables back, because of the X1200 power cuts. Bumping `WX_VERSION`
+forces one re-enrichment. `--resync` is the manual full pass. Live
+sessions are skipped with the same 120 s WAL heuristic as `jpi-auto`.
+The viewer weather panel reads only `wx_sample` summaries already in
+the DB; restart `kingfisher-viewer` after a UI pull.
+
+
 ## This installation
 
 The pilot's EDM-930 download has no altitude and no second TIT. Alignment

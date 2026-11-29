@@ -14,6 +14,7 @@ Examples (from repo root; uses uv workspace — see docs/python.md):
   uv run --project analysis python scripts/analyze_flights.py engine --changed
   uv run --project analysis python scripts/analyze_flights.py engine --all
   uv run --project analysis python scripts/analyze_flights.py serve
+  uv run --project analysis python scripts/analyze_flights.py wx-auto
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from analysis.jpi.auto import add_parser as add_jpi_auto_parser
 from analysis.jpi.auto import cmd_jpi_auto
 from analysis.jpi.cli import add_parser as add_jpi_parser
 from analysis.jpi.cli import cmd_jpi
+from analysis.wx.auto import add_parser as add_wx_auto_parser
+from analysis.wx.auto import cmd_wx_auto
 from analysis.performance import summarize
 from analysis.catalog import load_catalog, scan_flights_dir, update_catalog, write_catalog
 from analysis.health import analyze_health, write_health_report
@@ -46,6 +49,10 @@ from analysis.windows import WindowParams, process_dbs
 
 
 def default_flights_dir() -> Path:
+    import os
+    override = os.environ.get("KINGFISHER_FLIGHTS_DIR")
+    if override:
+        return Path(override).expanduser()
     return Path.home() / "kingfisher" / "flights"
 
 
@@ -404,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_jpi_auto_parser(sub)
     add_engine_parser(sub)
     add_engine_peak_parser(sub)
+    add_wx_auto_parser(sub)
 
     return p
 
@@ -436,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_engine(args)
     if args.cmd == "engine-peak":
         return cmd_engine_peak(args)
+    if args.cmd == "wx-auto":
+        return cmd_wx_auto(args)
     return 1
 
 

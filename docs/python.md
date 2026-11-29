@@ -8,7 +8,7 @@ workspace. From the repo root:
 | `pyproject.toml` | Workspace root (`members = analysis, enclosures`) |
 | `uv.lock` | Committed lockfile for both members |
 | `.venv/` | Shared workspace venv (gitignored) |
-| `analysis/pyproject.toml` | Flight DB catalog / health / windows (`numpy`, `matplotlib`, `pyarrow`, `pandas`) |
+| `analysis/pyproject.toml` | Flight DB catalog / health / windows / weather (`numpy`, `matplotlib`, `pyarrow`, `pandas`, `eccodeslib`, `cfgrib`, `xarray`, `herbie-data`) |
 | `enclosures/pyproject.toml` | CadQuery case models |
 | `hardware/hat/scripts/` | Stdlib only — **no** uv project; KiCad/`pcbnew` = apt |
 
@@ -27,6 +27,9 @@ uv run --project analysis python scripts/analyze_flights.py serve  # http://0.0.
 
 # JPI EDM-930 post-flight merge (dry-run unless --apply). See docs/jpi-edm930.md.
 uv run --project analysis python scripts/analyze_flights.py jpi --jpi FILE.jpi --db FLIGHT.sqlite --flight N --apply
+
+# Post-flight weather (METAR/TAF/ASOS/FD + HRRR/RAP). See docs/analysis/weather.md.
+uv run --project analysis python scripts/analyze_flights.py wx-auto --db FLIGHT.sqlite
 
 # Enclosure regen (cwd = script dir so STEP/STL land beside the script)
 cd enclosures/case && uv run --project .. python pi5_aviation_case.py
