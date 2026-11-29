@@ -19,7 +19,6 @@ from analysis.db import (
     list_tables,
     sensor_tables,
     table_columns,
-    table_span,
 )
 from analysis.sidecar import load_sidecar
 
@@ -50,6 +49,7 @@ class SessionEntry:
     notes_preview: str = ""
     tags: list[str] = field(default_factory=list)
     error: str | None = None
+    stamp: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         d = asdict(self)
@@ -65,6 +65,30 @@ def _ns_to_utc(ts_ns: int | None) -> str | None:
     )
 
 
+def _stamp(path: Path) -> str:
+    st = path.stat()
+    return f"{st.st_mtime_ns}:{st.st_size}"
+
+
+def _span_fast(conn: sqlite3.Connection, table: str) -> tuple[int | None, int | None, int]:
+    """(first ts_ns, last ts_ns, rows) by rowid: O(1) even on a multi-GB table.
+
+    MIN/MAX/COUNT(*) scan the whole table, which on the big soak DBs is
+    gigabytes of reads; rows are inserted in time order.
+    """
+    try:
+        n = conn.execute(f'SELECT MAX(rowid) FROM "{table}"').fetchone()[0] or 0
+        if not n:
+            return None, None, 0
+        a = conn.execute(f'SELECT ts_ns FROM "{table}" ORDER BY rowid ASC LIMIT 1').fetchone()
+        b = conn.execute(f'SELECT ts_ns FROM "{table}" ORDER BY rowid DESC LIMIT 1').fetchone()
+    except sqlite3.Error:
+        return None, None, 0
+    first = int(a[0]) if a and a[0] is not None else None
+    last = int(b[0]) if b and b[0] is not None else None
+    return first, last, int(n)
+
+
 def inspect_db(db_path: Path) -> SessionEntry:
     size_mb = db_path.stat().st_size / 1e6
     entry = SessionEntry(
@@ -72,6 +96,7 @@ def inspect_db(db_path: Path) -> SessionEntry:
         path=str(db_path.resolve()),
         size_mb=round(size_mb, 2),
         class_=SessionClass.UNKNOWN.value,
+        stamp=_stamp(db_path),
     )
     sc = load_sidecar(db_path)
     if sc:
@@ -124,7 +149,7 @@ def inspect_db(db_path: Path) -> SessionEntry:
         for t in ("gps", "ahrs", "icm45686_accel", "bmp581", "system"):
             if t not in sensors:
                 continue
-            a, b, n = table_span(conn, t)
+            a, b, n = _span_fast(conn, t)
             if a is None:
                 continue
             tmin = a if tmin is None else min(tmin, a)
@@ -179,6 +204,62 @@ def scan_flights_dir(flights_dir: Path) -> list[SessionEntry]:
     return [inspect_db(p) for p in dbs]
 
 
+def update_catalog(flights_dir: Path, out_path: Path) -> tuple[list[SessionEntry], dict[str, int]]:
+    """Incremental catalog: inspect only DBs that are new or changed.
+
+    An entry is reused when its stored ``stamp`` (mtime:size) still matches
+    the file. Entries from a catalog written before stamps existed are
+    reused when the file is not newer than that catalog. Entries for
+    deleted DBs are dropped. Returns the entries and a small stats dict.
+    """
+    flights_dir = Path(flights_dir)
+    out_path = Path(out_path)
+    old: dict[str, dict[str, Any]] = {}
+    generated = None
+    if out_path.is_file():
+        try:
+            cat = load_catalog(out_path)
+            old = {s["file"]: s for s in cat.get("sessions", []) if s.get("file")}
+            generated = cat.get("generated_utc")
+        except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            old = {}
+    gen_ts = None
+    if generated:
+        try:
+            gen_ts = datetime.strptime(generated, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            gen_ts = None
+    entries: list[SessionEntry] = []
+    stats = {"n_dbs": 0, "n_inspected": 0, "n_reused": 0}
+    for path in sorted(flights_dir.glob("*.db")):
+        stats["n_dbs"] += 1
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        stamp = f"{st.st_mtime_ns}:{st.st_size}"
+        prev = old.get(path.name)
+        reuse = prev is not None and (
+            prev.get("stamp") == stamp
+            or (not prev.get("stamp") and gen_ts is not None and st.st_mtime <= gen_ts)
+        )
+        if reuse:
+            entries.append(_entry_from_json(prev, stamp))
+            stats["n_reused"] += 1
+            continue
+        entries.append(inspect_db(path))
+        stats["n_inspected"] += 1
+    return entries, stats
+
+
+def _entry_from_json(d: dict[str, Any], stamp: str) -> SessionEntry:
+    names = {f for f in SessionEntry.__dataclass_fields__}
+    kw = {k: v for k, v in d.items() if k in names}
+    kw["class_"] = d.get("class") or SessionClass.UNKNOWN.value
+    kw["stamp"] = stamp
+    return SessionEntry(**kw)
+
+
 def write_catalog(entries: list[SessionEntry], out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -189,7 +270,9 @@ def write_catalog(entries: list[SessionEntry], out_path: Path) -> None:
     }
     for e in entries:
         payload["by_class"][e.class_] = payload["by_class"].get(e.class_, 0) + 1
-    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp.replace(out_path)
 
 
 def load_catalog(path: Path) -> dict[str, Any]:

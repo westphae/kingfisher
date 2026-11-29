@@ -38,7 +38,7 @@ from analysis.jpi.auto import cmd_jpi_auto
 from analysis.jpi.cli import add_parser as add_jpi_parser
 from analysis.jpi.cli import cmd_jpi
 from analysis.performance import summarize
-from analysis.catalog import load_catalog, scan_flights_dir, write_catalog
+from analysis.catalog import load_catalog, scan_flights_dir, update_catalog, write_catalog
 from analysis.health import analyze_health, write_health_report
 from analysis.report import write_ledger
 from analysis.noise import run_noise_study, write_sensor_noise_md
@@ -83,9 +83,17 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     if not flights.is_dir():
         print(f"flights dir not found: {flights}", file=sys.stderr)
         return 1
-    print(f"Scanning {flights} …")
-    entries = scan_flights_dir(flights)
     out = Path(args.catalog)
+    if getattr(args, "changed", False):
+        entries, st = update_catalog(flights, out)
+        print(
+            f"catalog: {st['n_dbs']} flight DB(s), {st['n_inspected']} inspected, "
+            f"{st['n_reused']} reused",
+            file=sys.stderr,
+        )
+    else:
+        print(f"Scanning {flights} …")
+        entries = scan_flights_dir(flights)
     write_catalog(entries, out)
     by: dict[str, int] = {}
     for e in entries:
@@ -308,7 +316,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("catalog", help="classify all DBs → catalog.json")
+    cg = sub.add_parser("catalog", help="classify all DBs → catalog.json")
+    cg.add_argument(
+        "--flights-dir",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="directory of *.db sessions (also accepted before the subcommand)",
+    )
+    cg.add_argument(
+        "--changed",
+        action="store_true",
+        help="only inspect new or changed DBs and keep the rest (the timer path)",
+    )
     h = sub.add_parser("health", help="sampling/gap health for sessions")
     h.add_argument("--flights-only", action="store_true", help="only class=flight")
     h.add_argument("--file", type=str, default=None, help="single DB basename or path")
