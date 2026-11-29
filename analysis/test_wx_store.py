@@ -85,6 +85,33 @@ class AltimeterTest(unittest.TestCase):
         self.assertGreater(alti, 29.981)
         self.assertLess(d, 2.0)
 
+    def test_nearby_metar_beats_far_asos1min(self) -> None:
+        """T74 METAR at the field beats a 1-min ASOS 41 km away (ATT)."""
+        t = _ts()
+        asos = [
+            Asos1Min(
+                station="ATT",
+                valid=t,
+                tmp_c=10.0,
+                dewpoint_c=5.0,
+                wind_dir_deg=220.0,
+                wind_kt=4.0,
+                gust_kt=None,
+                station_p_inhg=29.90,
+            )
+        ]
+        metars = [
+            _metar(t, 30.22, station="T74", lat=30.5728, lon=-97.4432, elev_m=174.4),
+            _metar(t, 30.10, station="ATT", lat=30.3166, lon=-97.7604, elev_m=166.0),
+        ]
+        alti, src, st, d = altimeter_for_minute(
+            _minute(t, lat=30.5728, lon=-97.4432, alt_m=174.0), metars, asos
+        )
+        self.assertEqual(st, "T74")
+        self.assertIn(src, {"metar", "metar_interp"})
+        self.assertAlmostEqual(alti, 30.22, places=4)
+        self.assertLess(d, 2.0)
+
     def test_metar_interpolated_in_time(self) -> None:
         t0 = _ts(16, 0)
         t1 = _ts(17, 0)

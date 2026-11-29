@@ -186,53 +186,51 @@ def altimeter_for_minute(
     else linear interpolation of METAR altimeter in time (no long extrapolation).
     """
     t = minute.ts
-    # 1-min ASOS within 30 nm.
-    by_st: dict[str, list[Asos1Min]] = {}
+    t_unix = _unix(t)
+
+    by_st_a: dict[str, list[Asos1Min]] = {}
     for a in asos:
         if a.station_p_inhg is None:
             continue
-        by_st.setdefault(a.station, []).append(a)
-    asos_ranked: list[tuple[float, str]] = []
-    for st in by_st:
-        ll = _station_ll(st, metars)
-        if ll is None:
-            continue
-        d = haversine_km(minute.lat, minute.lon, ll[0], ll[1])
-        if d <= asos_max_km:
-            asos_ranked.append((d, st))
-    asos_ranked.sort()
-    t_unix = _unix(t)
-    for d, st in asos_ranked:
-        best = None
-        best_age = None
-        for a in by_st[st]:
-            age = abs(_unix(a.valid) - t_unix)
-            if best_age is None or age < best_age:
-                best, best_age = a, age
-        if best is None or best_age is None or best_age > ASOS1MIN_MAX_AGE_S:
-            continue
-        elev = _station_elev_m(st, metars)
-        if elev is None or best.station_p_inhg is None:
-            continue
-        alti = altimeter_inhg_from_station(best.station_p_inhg, elev)
-        if alti is not None:
-            return alti, "asos1min", st, d
-
-    # METAR interpolation: nearest station with two (or one) usable reports.
+        by_st_a.setdefault(a.station, []).append(a)
     by_st_m: dict[str, list[MetarObs]] = {}
     for m in metars:
         if m.altimeter_inhg is None:
             continue
         by_st_m.setdefault(m.station, []).append(m)
-    metar_ranked: list[tuple[float, str]] = []
-    for st, rows in by_st_m.items():
-        ll = _station_ll(st, rows)
+
+    # Rank every station with a usable product by distance. A field METAR
+    # 0.2 km away (T74) must beat a 1-min ASOS 41 km away (ATT).
+    ranked: list[tuple[float, str]] = []
+    seen: set[str] = set()
+    for st, rows in list(by_st_a.items()) + list(by_st_m.items()):
+        key = st.lstrip("K")
+        if key in seen:
+            continue
+        ll = _station_ll(st, by_st_m.get(st) or metars)
         if ll is None:
             continue
-        d = haversine_km(minute.lat, minute.lon, ll[0], ll[1])
-        metar_ranked.append((d, st))
-    metar_ranked.sort()
-    for d, st in metar_ranked:
+        seen.add(key)
+        ranked.append((haversine_km(minute.lat, minute.lon, ll[0], ll[1]), st))
+    ranked.sort()
+
+    def _asos_alti(st: str, d: float):
+        if d > asos_max_km or st not in by_st_a:
+            return None
+        best = min(by_st_a[st], key=lambda a: abs(_unix(a.valid) - t_unix))
+        if abs(_unix(best.valid) - t_unix) > ASOS1MIN_MAX_AGE_S:
+            return None
+        elev = _station_elev_m(st, metars)
+        if elev is None or best.station_p_inhg is None:
+            return None
+        alti = altimeter_inhg_from_station(best.station_p_inhg, elev)
+        if alti is None:
+            return None
+        return alti, "asos1min", st, d
+
+    def _metar_alti(st: str, d: float):
+        if st not in by_st_m:
+            return None
         rows = sorted(by_st_m[st], key=lambda m: m.valid)
         before = [m for m in rows if _unix(m.valid) <= t_unix]
         after = [m for m in rows if _unix(m.valid) > t_unix]
@@ -244,7 +242,6 @@ def altimeter_for_minute(
                 frac = (t_unix - t0) / (t1 - t0)
                 alti = prev.altimeter_inhg + frac * (nxt.altimeter_inhg - prev.altimeter_inhg)
                 return alti, "metar_interp", st, d
-        # Single-sided, only if within max_age (no long extrapolation).
         cand = None
         if prev and nxt:
             cand = prev if (t_unix - _unix(prev.valid)) <= (_unix(nxt.valid) - t_unix) else nxt
@@ -254,6 +251,12 @@ def altimeter_for_minute(
             cand = nxt
         if cand is not None and abs(_unix(cand.valid) - t_unix) <= max_age_s:
             return cand.altimeter_inhg, "metar", st, d
+        return None
+
+    for d, st in ranked:
+        got = _asos_alti(st, d) or _metar_alti(st, d)
+        if got is not None:
+            return got
     return None, None, None, None
 
 
@@ -264,24 +267,37 @@ def surface_for_minute(
 ) -> tuple[Asos1Min | MetarObs | None, float | None, int | None, int | None]:
     """Nearest surface observation. Prefer 1-min ASOS within 30 nm and 90 s."""
     t_unix = _unix(minute.ts)
-    by_st: dict[str, list[Asos1Min]] = {}
+    by_st_a: dict[str, list[Asos1Min]] = {}
     for a in asos:
-        by_st.setdefault(a.station, []).append(a)
-    ranked = []
-    for st, rows in by_st.items():
+        by_st_a.setdefault(a.station, []).append(a)
+    ranked: list[tuple[float, str]] = []
+    seen: set[str] = set()
+    for st in list(by_st_a) + [m.station for m in metars]:
+        key = st.lstrip("K")
+        if key in seen:
+            continue
         ll = _station_ll(st, metars)
         if ll is None:
             continue
-        d = haversine_km(minute.lat, minute.lon, ll[0], ll[1])
-        if d <= ASOS1MIN_MAX_KM:
-            ranked.append((d, st, rows))
+        seen.add(key)
+        ranked.append((haversine_km(minute.lat, minute.lon, ll[0], ll[1]), st))
     ranked.sort()
-    for d, st, rows in ranked:
-        best = min(rows, key=lambda a: abs(_unix(a.valid) - t_unix))
-        if abs(_unix(best.valid) - t_unix) <= ASOS1MIN_MAX_AGE_S:
-            return best, d, None, None
-    obs, d, _age = _nearest_obs(metars, "station", minute.ts, minute.lat, minute.lon, ALTIMETER_MAX_AGE_S)
-    return obs, d, None, None
+    for d, st in ranked:
+        if d <= ASOS1MIN_MAX_KM and st in by_st_a:
+            best = min(by_st_a[st], key=lambda a: abs(_unix(a.valid) - t_unix))
+            if abs(_unix(best.valid) - t_unix) <= ASOS1MIN_MAX_AGE_S:
+                return best, d, None, None
+        obs, od, _age = _nearest_obs(
+            [m for m in metars if m.station.lstrip("K") == st.lstrip("K")],
+            "station",
+            minute.ts,
+            minute.lat,
+            minute.lon,
+            ALTIMETER_MAX_AGE_S,
+        )
+        if obs is not None:
+            return obs, od if od is not None else d, None, None
+    return None, None, None, None
 
 
 def taf_for_minute(minute: MinuteSample, tafs: list[TafPeriod]) -> TafPeriod | None:

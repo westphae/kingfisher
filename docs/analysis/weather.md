@@ -128,12 +128,16 @@ the new set in one transaction, the same pattern as `jpi_edm930`.
 
 For each minute, in order:
 
-1. 1-minute ASOS at the nearest station within 30 nm, within 90 s of the
-   minute mark. Station pressure (`pres1`) and field elevation are
-   converted to an altimeter setting with the recorder's ISA.
-2. Otherwise, linear interpolation of METAR `alti` in time at the
-   nearest station. A report more than 90 minutes from the sample is
-   not used (no long extrapolation).
+Stations are considered nearest-first. A METAR at the field (T74, 0.2 km)
+wins over a 1-minute ASOS 40 km away. At the same station, 1-minute ASOS
+within 90 s still beats the METAR.
+
+1. At the nearest station, 1-minute ASOS within 30 nm and 90 s of the
+   minute mark, if it exists. Station pressure (`pres1`) and field
+   elevation are converted to an altimeter setting with the recorder's ISA.
+2. Otherwise, linear interpolation of that station's METAR `alti` in time.
+   A report more than 90 minutes from the sample is not used (no long
+   extrapolation). Then the next-nearest station is tried.
 
 That setting is what lets GPS altitude be compared to what a correctly
 set altimeter would have read. When `press_alt` exists, `indicated_alt_wx_ft`
