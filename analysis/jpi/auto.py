@@ -119,6 +119,8 @@ def run_auto(
             fingerprints.append(fp)
     if to_open:
         _ensure_spans(files, spans)
+        # Keep what _ensure_spans learned, or the next run parses the same files.
+        ledger["files"] = [_file_ledger_row(item) for item in files]
     for db in to_open:
         try:
             fp, span = _one_db(db, files, spans, ledger, apply=apply, window_s=window_s, now=now)
@@ -600,6 +602,7 @@ def _file_ledger_row(item: dict) -> dict:
         "mtime_ns": item.get("mtime_ns"),
         "size": item.get("size"),
         "spans": item.get("spans") or [],
+        "spans_checked": bool(item.get("spans_checked")),
     }
 
 
@@ -738,6 +741,10 @@ def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, up
         span = None
         if prev and prev.get("span") and len(prev["span"]) == 2:
             span = (float(prev["span"][0]), float(prev["span"][1]))
+        elif prev and prev.get("no_span"):
+            # Already read once: no gps or press_alt rows, nothing to overlap.
+            skipped.append(db)
+            continue
         else:
             # A ledger from before spans were stored for every DB. Read the
             # span once, keep it in the ledger row, and do not fit anything.
@@ -748,6 +755,7 @@ def _partition_dbs(selected, files, spans, prev_dbs, n_jpi_changed, window_s, up
                 to_open.append(db)
                 continue
             if span is None:
+                prev_dbs.setdefault(db.name, {"name": db.name})["no_span"] = True
                 skipped.append(db)
                 continue
             prev_dbs.setdefault(db.name, {"name": db.name})["span"] = [span[0], span[1]]
@@ -762,6 +770,10 @@ def _ensure_spans(files: list[dict], spans: list[dict]) -> None:
     """Parse reused files that never had spans stored, but only when a DB will be opened."""
     for item in files:
         if item.get("error") or (item.get("spans") or []) or not item.get("reused"):
+            continue
+        # A download with no timed flights has no spans. Parse it once and
+        # remember that, or every run that opens a DB parses it again.
+        if item.get("spans_checked"):
             continue
         try:
             download = parse_file(item["path"])
@@ -782,6 +794,7 @@ def _ensure_spans(files: list[dict], spans: list[dict]) -> None:
                     }
                 )
         item["spans"] = file_spans
+        item["spans_checked"] = True
         spans.extend(file_spans)
 
 
@@ -889,6 +902,7 @@ def _catalog_downloads(jpi_dir: Path, ledger: dict | None = None) -> tuple[list[
                 "mtime_ns": st.st_mtime_ns,
                 "size": st.st_size,
                 "spans": list(old.get("spans") or []),
+                "spans_checked": bool(old.get("spans_checked")),
                 "reused": True,
             }
             files.append(item)
@@ -927,6 +941,7 @@ def _catalog_downloads(jpi_dir: Path, ledger: dict | None = None) -> tuple[list[
                 "mtime_ns": st.st_mtime_ns,
                 "size": st.st_size,
                 "spans": file_spans,
+                "spans_checked": True,
                 "reused": False,
             }
         )

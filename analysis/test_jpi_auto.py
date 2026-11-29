@@ -621,5 +621,36 @@ class IncrementalTests(unittest.TestCase):
                 self.assertEqual(fit.call_count, 1)
 
 
+    def test_reused_file_without_spans_is_parsed_once(self):
+        # A download with no timed flights used to be parsed again on every
+        # run that opened any DB, because what _ensure_spans learned was not
+        # kept in the ledger.
+        auto = __import__("analysis.jpi.auto", fromlist=["parse_file"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root, flights, raw = self._tree(tmp)
+            _db(flights / "20240601T180000Z.db")
+            _csv(raw / "U240601.JPI", "one")
+            ledger = root / "ingest.json"
+            with mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()):
+                run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+            # Simulate an older ledger row: reused, no spans, never checked.
+            data = json.loads(ledger.read_text())
+            for row in data["files"]:
+                row["spans"] = []
+                row.pop("spans_checked", None)
+            ledger.write_text(json.dumps(data), encoding="utf-8")
+            for n in (1, 2):
+                _db(flights / f"2024070{n}T180000Z.db", start=datetime(2024, 7, n, 17, 55, tzinfo=timezone.utc))
+                with (
+                    mock.patch("analysis.jpi.auto.align_flight", return_value=_ok()),
+                    mock.patch("analysis.jpi.auto.parse_file", wraps=auto.parse_file) as parsed,
+                ):
+                    run_auto(flights_dir=flights, jpi_dir=raw, ledger_path=ledger, apply=True)
+                self.assertEqual(parsed.call_count, 1 if n == 1 else 0)
+            row = json.loads(ledger.read_text())["files"][0]
+            self.assertTrue(row["spans_checked"])
+            self.assertTrue(row["spans"])
+
+
 if __name__ == "__main__":
     unittest.main()
