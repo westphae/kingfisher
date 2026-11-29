@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+import urllib.error
 from unittest import mock
 
 from analysis.wx.auto import run_auto
@@ -119,3 +120,30 @@ class AutoIncrementalTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IemRetryTest(unittest.TestCase):
+    def test_http_get_retries_then_succeeds(self) -> None:
+        from analysis.wx import iem
+        n = {"i": 0}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return b"ok"
+
+        def fake_urlopen(req, timeout=60.0):
+            n["i"] += 1
+            if n["i"] < 3:
+                raise urllib.error.URLError(TimeoutError("handshake"))
+            return _Resp()
+
+        with mock.patch.object(iem, "_throttle", lambda: None), mock.patch.object(
+            iem.urllib.request, "urlopen", side_effect=fake_urlopen
+        ), mock.patch.object(iem.time, "sleep", lambda *_: None):
+            body = iem.http_get("https://example.invalid/x")
+        self.assertEqual(body, b"ok")
+        self.assertEqual(n["i"], 3)

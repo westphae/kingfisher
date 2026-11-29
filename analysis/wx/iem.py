@@ -28,11 +28,26 @@ def _throttle() -> None:
     _last_request_mono = time.monotonic()
 
 
-def http_get(url: str, timeout: float = 60.0) -> bytes:
-    _throttle()
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+def http_get(url: str, timeout: float = 60.0, *, max_attempts: int = 5) -> bytes:
+    """GET with the IEM 1 req/s cap and retries on transient network errors."""
+    last: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        _throttle()
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            last = exc
+            # Don't retry a hard HTTP 4xx (except 429).
+            if isinstance(exc, urllib.error.HTTPError) and exc.code not in {429, 500, 502, 503, 504}:
+                raise
+            if attempt == max_attempts:
+                break
+            delay = min(60.0, 2.0 ** attempt)
+            time.sleep(delay)
+    assert last is not None
+    raise last
 
 
 def _cache_write(path: Path, body: bytes) -> None:

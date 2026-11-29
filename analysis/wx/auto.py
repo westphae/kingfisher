@@ -110,6 +110,10 @@ def _unchanged(path: Path, prev: dict | None, *, resync: bool) -> bool:
     return ver == WX_VERSION and prev.get("status") == "ok"
 
 
+MAX_METAR_STATIONS = 16
+MAX_TAF_STATIONS = 4
+
+
 def _track_waypoints(track):
     """First, mid, last, highest, and ~15 min samples — skip invalid fixes."""
     minutes = [
@@ -168,7 +172,7 @@ def _metar_ids_for(track, ends=None, catalog=None) -> list[str]:
     for sample in _track_waypoints(track):
         add(prefer_station(None, sample.lat, sample.lon, kind="metar",
                            catalog=catalog, limit=4, max_km=250))
-    return ids
+    return ids[:MAX_METAR_STATIONS]
 
 
 def _taf_ids_for(track, ends=None, catalog=None) -> list[str]:
@@ -190,7 +194,7 @@ def _taf_ids_for(track, ends=None, catalog=None) -> list[str]:
         points.append((None, sample.lat, sample.lon))
     for ident, lat, lon in points:
         add(prefer_station(ident, lat, lon, kind="taf", catalog=catalog, limit=2, max_km=400))
-    return ids
+    return ids[:MAX_TAF_STATIONS]
 
 
 def _fd_ids_for(track) -> list[str]:
@@ -391,6 +395,7 @@ def run_auto(
                 },
             )
             _write_ledger(ledger_path, ledger)
+            time.sleep(20)
             continue
 
         size, mtime = (0, 0)
