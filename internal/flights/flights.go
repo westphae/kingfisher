@@ -373,7 +373,6 @@ func labelGroundAirport(db *sql.DB, sum *Summary) {
 	sum.Takeoff = ref
 	sum.Landing = ref
 }
-}
 
 // cleanEmptySidecars removes a DB's -wal/-shm when the -wal is absent or fully
 // checkpointed (0 bytes) — the same rule store.Close applies.
