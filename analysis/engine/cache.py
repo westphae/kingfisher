@@ -46,6 +46,19 @@ def load_cached(path: Path, *, stamp: str, limits: Limits, reviewer_version: str
     return data.get("review")
 
 
+def load_stale(path: Path, *, stamp: str) -> dict | None:
+    """A cached review for these exact DB bytes from any reviewer or limits."""
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if data.get("cache_stamp") != stamp:
+        return None
+    return data.get("review")
+
+
 def store_cached(path: Path, review: dict, *, stamp: str, limits: Limits) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {

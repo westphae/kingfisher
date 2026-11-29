@@ -13,6 +13,7 @@ from analysis.engine.cache import (
     file_stamp,
     flight_cache_path,
     load_cached,
+    load_stale,
     load_review_state,
     store_cached,
     store_review_state,
@@ -109,12 +110,17 @@ def review_all(
     force: bool = False,
     previous_summary: dict | None = None,
     resync_jpi: bool = False,
+    refresh: set[str] | frozenset[str] | None = None,
 ) -> tuple[list[dict], dict]:
     """Merged flight DBs, plus raw JPI flights that were never merged.
 
-    Incremental mode (the default) only opens a DB when its mtime/size,
-    the limits fingerprint, or ``REVIEWER_VERSION`` changed. ``force``
-    (``engine --all``) re-reviews everything. The second return value is
+    Incremental mode (the default) only opens a DB when its mtime/size
+    changed. A DB whose bytes are unchanged but whose cached review came
+    from an older ``REVIEWER_VERSION`` or limits keeps that review and is
+    counted in ``n_db_stale``; it is re-reviewed only when named in
+    ``refresh`` (``engine --refresh-db NAME``) or with ``force``
+    (``engine --all``). A reviewer bump therefore never re-reads every
+    flight DB on the timer. The second return value is
     a short stats dict for the log line.
 
     Raw JPI downloads are cached one file at a time under ``<cache>/jpi/``.
@@ -154,18 +160,25 @@ def review_all(
     if not force and not prev_jpi and summary_mtime is not None:
         jpi_changed = any(path.stat().st_mtime > summary_mtime + 2 for path in jpi_paths)
 
+    refresh = frozenset(Path(n).name for n in (refresh or ()))
     reviews: list[dict] = []
     n_reviewed = 0
     n_reused = 0
+    n_db_stale = 0
     new_db_stamps: dict[str, str] = {}
     for path in db_paths:
         stamp = db_stamp(path)
         new_db_stamps[path.name] = stamp
         cached = None
-        if cache_dir is not None and not force:
-            cached = load_cached(flight_cache_path(cache_dir, path.name), stamp=stamp, limits=limits)
-        unchanged = (not force) and (cached is not None or (
-            state_ok and prev_dbs.get(path.name) == stamp
+        stale = None
+        wanted = force or path.name in refresh
+        if cache_dir is not None and not wanted:
+            cpath = flight_cache_path(cache_dir, path.name)
+            cached = load_cached(cpath, stamp=stamp, limits=limits)
+            if cached is None:
+                stale = load_stale(cpath, stamp=stamp)
+        unchanged = (not wanted) and (cached is not None or stale is not None or (
+            prev_dbs.get(path.name) == stamp
         ) or (
             not prev_dbs and summary_mtime is not None and path.stat().st_mtime <= summary_mtime + 2
         ))
@@ -173,15 +186,22 @@ def review_all(
             reviews.append(cached)
             n_reused += 1
             continue
+        if unchanged and stale is not None:
+            reviews.append(stale)
+            n_reused += 1
+            n_db_stale += 1
+            continue
         if unchanged and path.name in prev_rows:
             reviews.append(_review_from_summary_row(prev_rows[path.name]))
             n_reused += 1
+            if not state_ok:
+                n_db_stale += 1
             continue
         if unchanged:
             # No cached review and no summary row: nothing to emit (likely no JPI).
             n_reused += 1
             continue
-        review = review_db(path, limits, cache_dir, force=force)
+        review = review_db(path, limits, cache_dir, force=wanted)
         n_reviewed += 1
         if review.get("n_samples", 0) or review.get("overall") != "skip" or _has_jpi(path):
             reviews.append(review)
@@ -231,6 +251,7 @@ def review_all(
         "jpi_changed": bool(jpi_changed),
         "n_jpi_parsed": n_jpi_parsed,
         "n_jpi_stale": n_jpi_stale,
+        "n_db_stale": n_db_stale,
     }
     return reviews, stats
 

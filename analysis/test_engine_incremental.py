@@ -125,28 +125,42 @@ class IncrementalEngineTests(unittest.TestCase):
                 review_all(flights, Limits(), cache_dir=cache, force=True)
             self.assertEqual(calls, [("a.db", True)])
 
-    def test_reviewer_version_change_reruns(self):
+    def test_reviewer_version_change_keeps_stale_until_refreshed(self):
+        # A reviewer bump must not re-read every flight DB on the timer.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             flights = root / "flights"
             cache = root / "cache"
             flights.mkdir()
             _empty_db(flights / "a.db")
+            _empty_db(flights / "b.db")
             calls = []
 
             def fake(path, limits, cache_dir=None, *, force=False):
                 calls.append(path.name)
-                return _review(path.name)
+                return _review(path.name, t0=1_700_000_000.0 + len(calls))
 
             with mock.patch("analysis.engine.run.review_db", side_effect=fake):
                 reviews, _ = review_all(flights, Limits(), cache_dir=cache, force=True)
                 (cache / "summary.json").write_text(json.dumps(summarize(reviews)), encoding="utf-8")
                 calls.clear()
                 with mock.patch("analysis.engine.run.REVIEWER_VERSION", REVIEWER_VERSION + "-test"):
-                    _, stats = review_all(flights, Limits(), cache_dir=cache, force=False)
-            self.assertEqual(calls, ["a.db"])
-            self.assertEqual(stats["n_reviewed"], 1)
+                    reviews2, stats = review_all(flights, Limits(), cache_dir=cache, force=False)
+                    self.assertEqual(calls, [])
+                    self.assertEqual(stats["n_reviewed"], 0)
+                    self.assertEqual(stats["n_db_stale"], 2)
+                    self.assertEqual(len(reviews2), 2)
+                    (cache / "summary.json").write_text(json.dumps(summarize(reviews2)), encoding="utf-8")
 
+                    _, stats = review_all(
+                        flights, Limits(), cache_dir=cache, force=False, refresh={"a.db"}
+                    )
+                    self.assertEqual(calls, ["a.db"])
+                    self.assertEqual(stats["n_reviewed"], 1)
+
+                    calls.clear()
+                    _, stats = review_all(flights, Limits(), cache_dir=cache, force=True)
+                    self.assertEqual(sorted(calls), ["a.db", "b.db"])
 
 if __name__ == "__main__":
     unittest.main()

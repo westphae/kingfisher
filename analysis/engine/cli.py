@@ -42,6 +42,14 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         action="store_true",
         help="re-parse and re-review every raw U*.JPI download (manual; the timer only reviews new or changed files)",
     )
+    p.add_argument(
+        "--refresh-db",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --changed: re-review this flight DB (file name) even if unchanged, "
+        "e.g. after a reviewer change; repeatable. Other stale reviews are kept.",
+    )
     p.add_argument("--jpi", type=Path, default=None, help="review a raw EDM-930 download (no Kingfisher DB)")
     p.add_argument(
         "--jpi-flight",
@@ -65,6 +73,7 @@ def cmd_engine(args: argparse.Namespace) -> int:
         and not args.all
         and not getattr(args, "changed", False)
         and not getattr(args, "resync_jpi", False)
+        and not getattr(args, "refresh_db", None)
         and args.jpi is None
     ):
         # Incremental over --flights-dir is the default timer path.
@@ -107,7 +116,13 @@ def cmd_engine(args: argparse.Namespace) -> int:
     force = bool(args.all)
     resync = bool(getattr(args, "resync_jpi", False))
     reviews, stats = review_all(
-        flights_dir, limits, cache_dir=cache, jpi_dir=jpi_dir, force=force, resync_jpi=resync
+        flights_dir,
+        limits,
+        cache_dir=cache,
+        jpi_dir=jpi_dir,
+        force=force,
+        resync_jpi=resync,
+        refresh=set(getattr(args, "refresh_db", None) or []),
     )
     print(
         f"engine: {stats['n_dbs']} flight DB(s), {stats['n_reviewed']} reviewed, "
@@ -115,6 +130,12 @@ def cmd_engine(args: argparse.Namespace) -> int:
         f"force={int(force)} resync_jpi={int(resync)}",
         file=sys.stderr,
     )
+    if stats.get("n_db_stale"):
+        print(
+            f"engine: {stats['n_db_stale']} flight DB(s) keep a review from an older reviewer "
+            "or limits; run `engine --refresh-db NAME` for one or `engine --all` for every flight",
+            file=sys.stderr,
+        )
     if stats.get("n_jpi_stale"):
         print(
             f"engine: {stats['n_jpi_stale']} raw JPI file(s) keep a review from an older reviewer "
