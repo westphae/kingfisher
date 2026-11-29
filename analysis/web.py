@@ -21,6 +21,7 @@ from analysis.engine.limits import load_limits
 from analysis.engine.run import review_db
 from analysis.health import analyze_health
 from analysis.series import DEFAULT_POINTS, query_series
+from analysis.tableview import DEFAULT_LIMIT, nearest_rows, query_rows
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -92,6 +93,14 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/sessions/([^/]+)/engine", path)
         if m:
             self._engine(m.group(1))
+            return
+        m = re.fullmatch(r"/api/sessions/([^/]+)/rows", path)
+        if m:
+            self._rows(m.group(1), q)
+            return
+        m = re.fullmatch(r"/api/sessions/([^/]+)/at", path)
+        if m:
+            self._at(m.group(1), q)
             return
         if path == "/api/engine/summary":
             self._engine_summary()
@@ -181,6 +190,71 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
         payload["t"] = [None if v is None else v / 1e9 for v in payload.pop("ts_ns")]
         payload["y"] = payload.pop("values")
+        self._send_json(200, payload)
+
+    def _rows(self, name: str, q: dict[str, str]) -> None:
+        try:
+            path = self._db(name)
+        except FileNotFoundError:
+            self._err(404, "no such session")
+            return
+        except ValueError as e:
+            self._err(400, str(e))
+            return
+        table = q.get("table") or q.get("name") or ""
+        if not table:
+            self._err(400, "table required")
+            return
+        try:
+            limit = int(q["limit"]) if q.get("limit") else DEFAULT_LIMIT
+            offset = int(q["offset"]) if q.get("offset") else 0
+            seek = int(q["seek"]) if q.get("seek") else None
+        except ValueError:
+            self._err(400, "limit, offset, and seek must be integers")
+            return
+        conn = connect_ro(path)
+        try:
+            payload = query_rows(
+                conn,
+                table,
+                limit=limit,
+                offset=offset,
+                seek_ns=seek,
+                order=q.get("order") or "asc",
+            )
+        except ValueError as e:
+            self._err(400, str(e))
+            return
+        finally:
+            conn.close()
+        self._send_json(200, payload)
+
+    def _at(self, name: str, q: dict[str, str]) -> None:
+        try:
+            path = self._db(name)
+        except FileNotFoundError:
+            self._err(404, "no such session")
+            return
+        except ValueError as e:
+            self._err(400, str(e))
+            return
+        try:
+            t_ns = int(q["t"])
+        except (KeyError, ValueError):
+            self._err(400, "t (ns) required")
+            return
+        tables = [p for p in (q.get("tables") or "").split(",") if p.strip()]
+        if not tables:
+            self._err(400, "tables required")
+            return
+        conn = connect_ro(path)
+        try:
+            payload = nearest_rows(conn, tables, t_ns)
+        except ValueError as e:
+            self._err(400, str(e))
+            return
+        finally:
+            conn.close()
         self._send_json(200, payload)
 
     def _engine(self, name: str) -> None:

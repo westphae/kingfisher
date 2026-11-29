@@ -89,6 +89,23 @@ class ViewerLightTest(unittest.TestCase):
         self.assertIn("engine --changed", body["error"])
 
 
+    def test_rows_and_at_endpoints(self):
+        path = self.flights / "20260100T000000Z_n456t.db"
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE wx_metar (id INTEGER PRIMARY KEY, station TEXT, ts_ns INTEGER, valid_unix REAL, raw TEXT)")
+        conn.execute("INSERT INTO wx_metar(station, ts_ns, valid_unix, raw) VALUES ('KT74', 1000, 1.0, 'METAR KT74')")
+        conn.commit()
+        conn.close()
+        code, body = self._get("/api/sessions/20260100T000000Z_n456t.db/rows?table=wx_metar&limit=10")
+        self.assertEqual(code, 200)
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["rows"][0]["station"], "KT74")
+        code, body = self._get("/api/sessions/20260100T000000Z_n456t.db/at?t=1000&tables=wx_metar")
+        self.assertEqual(code, 200)
+        self.assertEqual(body["tables"][0]["row"]["station"], "KT74")
+
+
+
 if __name__ == "__main__":
     unittest.main()
 
