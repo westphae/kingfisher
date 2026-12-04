@@ -163,3 +163,34 @@ func TestUPSAbsentOverview(t *testing.T) {
 		t.Errorf("gauge_ok noSmooth = %q", got)
 	}
 }
+
+func TestOverviewBMP581HubUsesShortPT(t *testing.T) {
+	vm := newDisplayVM(t)
+	// Hub and pod share the chip layout: P and T, not prettified column names.
+	for _, dev := range []string{"bmp581", "bmp581@hub"} {
+		gotP := evalStr(t, vm, `window.D.overviewLayout('`+dev+`',{static_pressure_pa:100599,static_temp_c:26.2}).subRows[0].cells[0].header`)
+		gotT := evalStr(t, vm, `window.D.overviewLayout('`+dev+`',{static_pressure_pa:100599,static_temp_c:26.2}).subRows[0].cells[1].header`)
+		if gotP != "P" || gotT != "T" {
+			t.Fatalf("%s overview headers = %q %q, want P T", dev, gotP, gotT)
+		}
+	}
+}
+
+func TestOverviewCabinAltOnlyWhenPresent(t *testing.T) {
+	vm := newDisplayVM(t)
+	if got := evalStr(t, vm, `window.D.overviewLayout('press_alt',{indicated_alt_ft:10,pressure_alt_ft:20,density_alt_ft:30}).subRows[0].cells.map(c=>c.header).join(',')`); got != "IALT,PALT,DALT" {
+		t.Fatalf("without cabin alt: %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.overviewLayout('press_alt',{indicated_alt_ft:10,pressure_alt_ft:20,cabin_alt_ft:40,density_alt_ft:30}).subRows[0].cells.map(c=>c.header).join(',')`); got != "IALT,PALT,CALT,DALT" {
+		t.Fatalf("with cabin alt: %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.channelLabel('press_alt','cabin_alt_ft')`); got != "Cabin altitude" {
+		t.Fatalf("label: %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatValue('press_alt','pressure_source',1,{}).text`); got != "POD" {
+		t.Fatalf("source pod: %q", got)
+	}
+	if got := evalStr(t, vm, `window.D.formatValue('press_alt','pressure_source',2,{}).text`); got != "HUB" {
+		t.Fatalf("source hub: %q", got)
+	}
+}

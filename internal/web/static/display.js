@@ -52,6 +52,7 @@ const KFDisplay = (function () {
   const PRESS_ALT_SORT = [
     'pressure_alt_m', 'pressure_alt_ft',
     'indicated_alt_m', 'indicated_alt_ft',
+    'cabin_alt_ft',
     'density_alt_ft', 'vs_ms',
     'pressure_pa', 'pressure_source',
   ];
@@ -134,7 +135,7 @@ const KFDisplay = (function () {
     ahrs: [{ id: 'default', channels: ['roll', 'pitch', 'yaw'] }],
     compass: [{ id: 'default', channels: ['heading_mag_deg', 'align_active'] }],
     airspeed: [{ id: 'default', channels: ['ias_kt', 'tas_kt'] }],
-    press_alt: [{ id: 'default', channels: ['indicated_alt_ft', 'pressure_alt_ft', 'density_alt_ft'] }],
+    press_alt: [{ id: 'default', channels: ['indicated_alt_ft', 'pressure_alt_ft', 'cabin_alt_ft', 'density_alt_ft'] }],
     geo: [{ id: 'default', channels: ['field_f_nt', 'declination', 'inclination'] }],
     bmp581: [{ id: 'default', channels: ['static_pressure_pa', 'static_temp_c'] }],
     ms4525: [{ id: 'default', channels: ['airspeed_dp_pa', 'airspeed_temp_c'] }],
@@ -179,8 +180,8 @@ const KFDisplay = (function () {
   }
 
   const PRESSURE_SOURCE_LABEL = {
-    1: 'Wing pod (BMP581)',
-    2: 'Cabin (BMP581)',
+    1: 'POD',
+    2: 'HUB',
   };
 
   function fmtNum(v, decimals) {
@@ -436,6 +437,10 @@ const KFDisplay = (function () {
       label: 'Pressure altitude',
       fmt(v) { return `${fmtNum(v, 0)} ft`; },
     },
+    cabin_alt_ft: {
+      label: 'Cabin altitude',
+      fmt(v) { return `${fmtNum(v, 0)} ft`; },
+    },
     indicated_alt_m: {
       label: 'Indicated altitude',
       fmt(v) {
@@ -493,6 +498,7 @@ const KFDisplay = (function () {
       indicated_alt_m: CHANNEL_SPECS.indicated_alt_m,
       indicated_alt_ft: CHANNEL_SPECS.indicated_alt_ft,
       density_alt_ft: CHANNEL_SPECS.density_alt_ft,
+      cabin_alt_ft: CHANNEL_SPECS.cabin_alt_ft,
       pressure_pa: CHANNEL_SPECS.pressure_pa,
       pressure_source: CHANNEL_SPECS.pressure_source,
     },
@@ -848,7 +854,7 @@ const KFDisplay = (function () {
 
   function channelSpec(device, channel) {
     if (device === 'gps' && GPS_SPECS[channel]) return GPS_SPECS[channel];
-    const dev = DEVICE_SPECS[device];
+    const dev = DEVICE_SPECS[chipName(device)];
     if (dev && dev[channel]) return dev[channel];
     if (CHANNEL_SPECS[channel]) return CHANNEL_SPECS[channel];
     const imu = imuPatternSpec(channel);
@@ -941,14 +947,15 @@ const KFDisplay = (function () {
 
   function sortKeys(device, keys) {
     keys = filterDisplayKeys(device, keys);
-    if (device === 'gps') return sortWithOrder(keys, GPS_SORT);
-    if (device === 'geo') return sortWithOrder(keys, GEO_SORT);
-    if (device === 'ahrs') return sortWithOrder(keys, AHRS_SORT);
-    if (device === 'compass') return sortWithOrder(keys, COMPASS_SORT);
-    if (device === 'press_alt') return sortWithOrder(keys, PRESS_ALT_SORT);
-    if (device === 'system') return sortWithOrder(keys, SYSTEM_SORT);
-    if (device === 'ups') return sortWithOrder(keys, UPS_SORT);
-    const podOrder = POD_DEVICE_SORT[device];
+    const chip = chipName(device);
+    if (chip === 'gps') return sortWithOrder(keys, GPS_SORT);
+    if (chip === 'geo') return sortWithOrder(keys, GEO_SORT);
+    if (chip === 'ahrs') return sortWithOrder(keys, AHRS_SORT);
+    if (chip === 'compass') return sortWithOrder(keys, COMPASS_SORT);
+    if (chip === 'press_alt') return sortWithOrder(keys, PRESS_ALT_SORT);
+    if (chip === 'system') return sortWithOrder(keys, SYSTEM_SORT);
+    if (chip === 'ups') return sortWithOrder(keys, UPS_SORT);
+    const podOrder = POD_DEVICE_SORT[chip];
     if (podOrder) return sortWithOrder(keys, podOrder);
     if (isIMUDevice(device) || hasIMUChannels(keys)) {
       return sortWithOrder(keys, IMU_SORT);
@@ -984,9 +991,10 @@ const KFDisplay = (function () {
   function overviewLayout(device, values) {
     values = values || {};
     const keys = Object.keys(values);
+    const chip = chipName(device);
     const subRows = [];
 
-    if (device === 'gps') {
+    if (chip === 'gps') {
       subRows.push(
         row('pos', [
           cell(keys, values, 'lat', 'Lat'),
@@ -1009,58 +1017,62 @@ const KFDisplay = (function () {
           cell(keys, values, 'vs', 'VS'),
         ]),
       );
-    } else if (device === 'ahrs') {
+    } else if (chip === 'ahrs') {
       subRows.push(row('', [
         cell(keys, values, 'roll', 'Roll'),
         cell(keys, values, 'pitch', 'Pitch'),
         cell(keys, values, 'yaw', 'Yaw'),
       ]));
-    } else if (device === 'compass') {
+    } else if (chip === 'compass') {
       subRows.push(row('', [
         cell(keys, values, 'heading_mag_deg', 'Hdg'),
         cell(keys, values, 'align_active', 'Align'),
       ]));
-    } else if (device === 'airspeed') {
+    } else if (chip === 'airspeed') {
       subRows.push(row('', [
         cell(keys, values, 'ias_kt', 'IAS'),
         cell(keys, values, 'tas_kt', 'TAS'),
       ]));
-    } else if (device === 'press_alt') {
-      subRows.push(row('', [
+    } else if (chip === 'press_alt') {
+      const altCells = [
         cell(keys, values, 'indicated_alt_ft', 'IALT'),
         cell(keys, values, 'pressure_alt_ft', 'PALT'),
-        cell(keys, values, 'density_alt_ft', 'DALT'),
-      ]));
-    } else if (device === 'geo') {
+      ];
+      if (keys.includes('cabin_alt_ft')) {
+        altCells.push(cell(keys, values, 'cabin_alt_ft', 'CALT'));
+      }
+      altCells.push(cell(keys, values, 'density_alt_ft', 'DALT'));
+      subRows.push(row('', altCells));
+    } else if (chip === 'geo') {
       subRows.push(row('', [
         cell(keys, values, 'field_f_nt', 'F'),
         cell(keys, values, 'declination', 'Dec'),
         cell(keys, values, 'inclination', 'Incl'),
       ]));
-    } else if (device === 'mmc5983') {
+    } else if (chip === 'mmc5983') {
       subRows.push(row('', [
         cell(keys, values, 'mag_x_ut', 'X'),
         cell(keys, values, 'mag_y_ut', 'Y'),
         cell(keys, values, 'mag_z_ut', 'Z'),
         cell(keys, values, MAG_TOTAL, '|B|'),
       ]));
-    } else if (device === 'bmp581') {
+    } else if (chip === 'bmp581') {
       subRows.push(row('', [
         cell(keys, values, 'static_pressure_pa', 'P'),
         cell(keys, values, 'static_temp_c', 'T'),
       ]));
-    } else if (device === 'ms4525') {
+    } else if (chip === 'ms4525') {
       subRows.push(row('', [
         cell(keys, values, 'airspeed_dp_pa', 'ΔP'),
         cell(keys, values, 'airspeed_temp_c', 'T'),
       ]));
-    } else if (device === 'bq27441') {
+    } else if (chip === 'bq27441') {
       subRows.push(row('', [
         cell(keys, values, 'battery_voltage_v', 'V'),
         cell(keys, values, 'battery_soc_pct', 'SOC'),
         cell(keys, values, 'battery_time_remain_s', 'Rem'),
       ]));
-    } else if (device === 'ups') {
+    } else if (chip === 'ups') {
       subRows.push(row('', [
         cell(keys, values, 'voltage_v', 'V'),
         cell(keys, values, 'soc_pct', 'SOC'),
@@ -1071,7 +1083,7 @@ const KFDisplay = (function () {
         cell(keys, values, 'pld_ok', 'PLD'),
         cell(keys, values, 'time_remaining_s', 'Rem'),
       ]));
-    } else if (device === 'system') {
+    } else if (chip === 'system') {
       subRows.push(row('power', [
         cell(keys, values, 'supply_v', 'Supply'),
         cell(keys, values, 'cpu_temp_c', 'CPU°'),
@@ -1087,14 +1099,14 @@ const KFDisplay = (function () {
         cell(keys, values, 'nvme_temp_c', 'NVMe°'),
         cell(keys, values, 'uptime_s', 'Up'),
       ]));
-    } else if (device.endsWith('-accel')) {
+    } else if (chip.endsWith('-accel')) {
       subRows.push(row('accel', [
         cell(keys, values, 'accel_x', 'Ax'),
         cell(keys, values, 'accel_y', 'Ay'),
         cell(keys, values, 'accel_z', 'Az'),
         cell(keys, values, ACCEL_TOTAL, '|a|'),
       ]));
-    } else if (device.endsWith('-gyro')) {
+    } else if (chip.endsWith('-gyro')) {
       subRows.push(row('gyro', [
         cell(keys, values, 'anglvel_x', 'Gx'),
         cell(keys, values, 'anglvel_y', 'Gy'),
@@ -1165,7 +1177,7 @@ const KFDisplay = (function () {
     if (device.endsWith('-gyro')) {
       return [{ id: 'gyro', label: smoothGroupLabel(device, 'gyro', IMU_GYRO), channels: [...IMU_GYRO] }];
     }
-    const tpl = STATIC_SMOOTH_GROUPS[device];
+    const tpl = STATIC_SMOOTH_GROUPS[chipName(device)];
     if (!tpl) return [];
     return tpl.map((g) => ({
       id: g.id,
