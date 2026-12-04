@@ -132,3 +132,20 @@ func syncDeviceSamplingHz(r *iioReader, hz float64) error {
 	}
 	return r.SetChannelAttr("", "sampling_frequency", token)
 }
+
+// useBufferedCapture decides whether to use the IIO buffer path.
+// Explicit use_buffer in config always wins. When unset, Bosch BMP58x
+// chips default to polled sysfs reads: linux 6.18's bmp580_trigger_handler
+// pushes temperature then pressure, opposite the advertised scan_index
+// (pressure=0, temp=1), so buffered frames come out with those channels
+// swapped. Polling in_*_input is correct. Set use_buffer true to opt in
+// once the kernel is fixed.
+func useBufferedCapture(r Reader, dev config.Device, scanChannels int) bool {
+	if !dev.WantBuffer(scanChannels) {
+		return false
+	}
+	if dev.UseBuffer == nil && config.IsBMP58x(r.Name()) {
+		return false
+	}
+	return true
+}

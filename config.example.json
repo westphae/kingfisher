@@ -61,5 +61,43 @@
     "shutdown_after_s": 0,
     "shutdown_soc_pct": 10,
     "shutdown_voltage_v": 3.2
+  },
+  "devices": {
+    "bmp580": {
+      "enabled": true,
+      "sample_hz": 10,
+      "alias": "cabin_baro",
+      "attrs": {
+        "in_temp_oversampling_ratio": "1",
+        "in_pressure_oversampling_ratio": "4"
+      }
+    }
+  },
+  "oled": {
+    "enabled": false,
+    "bus": "/dev/i2c-1",
+    "addr": 61,
+    "contrast": 128,
+    "cycle_s": 4,
+    "ups_warn_s": 1800,
+    "button_gpio": 4,
+    "cycle": [
+      {
+        "device": "ups",
+        "channel": "soc_pct"
+      },
+      {
+        "device": "cabin_baro",
+        "channel": "pressure_pa"
+      },
+      {
+        "device": "cabin_baro",
+        "channel": "temp_c"
+      },
+      {
+        "device": "press_alt",
+        "channel": "pressure_alt_ft"
+      }
+    ]
   }
 }

@@ -143,3 +143,42 @@ func TestPodLearnedQmaxMah(t *testing.T) {
 		t.Fatal("nil map should stay nil")
 	}
 }
+
+func TestStreamNameCabinBaro(t *testing.T) {
+	if !IsBMP58x("bmp580") || !IsBMP58x("BMP581") || !IsBMP58x("bmp580-temp") {
+		t.Fatal("IsBMP58x")
+	}
+	if IsBMP58x("bmp280") || IsBMP58x("icm45686-gyro") {
+		t.Fatal("IsBMP58x false positive")
+	}
+	if (Device{}).StreamName("bmp580") != CabinBaroStreamName {
+		t.Fatalf("default alias: %q", (Device{}).StreamName("bmp580"))
+	}
+	if (Device{}).StreamName("bmp581") != CabinBaroStreamName {
+		t.Fatal("bmp581 default alias")
+	}
+	if (Device{Alias: "cabin_static"}).StreamName("bmp580") != "cabin_static" {
+		t.Fatal("explicit alias")
+	}
+	if (Device{}).StreamName("icm45686-gyro") != "icm45686-gyro" {
+		t.Fatal("passthrough")
+	}
+}
+
+func TestDeviceOrDefaultMatchesAlias(t *testing.T) {
+	c := &Config{Devices: map[string]Device{
+		"bmp580": {Enabled: true, SampleHz: 15, Alias: "cabin_baro"},
+	}}
+	d := c.DeviceOrDefault("cabin_baro", 10)
+	if !d.Enabled || d.SampleHz != 15 {
+		t.Fatalf("alias lookup: %+v", d)
+	}
+	d = c.DeviceOrDefault("bmp580", 10)
+	if d.SampleHz != 15 {
+		t.Fatalf("kernel lookup: %+v", d)
+	}
+	d = c.DeviceOrDefault("missing", 12)
+	if !d.Enabled || d.SampleHz != 12 {
+		t.Fatalf("default: %+v", d)
+	}
+}

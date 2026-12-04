@@ -181,19 +181,22 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 	}
 	var active []runCtx
 	for _, r := range readers {
-		name := alloc.Next(r.Name())
 		dev := cfg.DeviceOrDefault(r.Name(), 10)
+		name := alloc.Next(dev.StreamName(r.Name()))
 		if !dev.Enabled {
 			log.Printf("sensors: %s disabled by config (paused until enabled)", name)
 		}
+		if name != r.Name() {
+			log.Printf("sensors: %s publishing as %s", r.Name(), name)
+		}
 		active = append(active, runCtx{r: r, name: name})
 	}
-	// Register IIO device names with the config holder so other components
-	// (e.g. the /api/devices endpoint) can enumerate them without needing
-	// the discovery list.
+	// Register published stream names with the config holder so other
+	// components (health, /api/devices, OLED) can enumerate them without
+	// needing the discovery list.
 	names := make([]string, 0, len(active))
 	for _, a := range active {
-		names = append(names, a.r.Name())
+		names = append(names, a.name)
 	}
 	holder.SetIIODeviceNames(names)
 
@@ -208,7 +211,7 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 		// configuration even if the user never touches the UI.
 		recs := SnapshotAttrs(a.r)
 		if st != nil {
-			if err := st.LogAttrs(a.r.Name(), location.Hub, recs); err != nil {
+			if err := st.LogAttrs(a.name, location.Hub, recs); err != nil {
 				log.Printf("sensors: %s log attrs: %v", a.name, err)
 			}
 		}
@@ -219,7 +222,7 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 		go func(r Reader, name string) {
 			defer wg.Done()
 			defer r.Close()
-			if ir, ok := r.(*iioReader); ok && cfg.DeviceOrDefault(r.Name(), 10).WantBuffer(len(ir.bufferChannels())) {
+			if ir, ok := r.(*iioReader); ok && useBufferedCapture(ir, cfg.DeviceOrDefault(r.Name(), 10), len(ir.bufferChannels())) {
 				runBuffered(ctx, ir, name, holder, hub, buf, st, reg)
 			} else {
 				runOne(ctx, r, name, holder, hub, buf, st, reg)
@@ -346,7 +349,7 @@ func logAttrDiff(r Reader, st *store.Store, reg *Registry, name string, prev []s
 	curr := SnapshotAttrs(r)
 	diff := DiffAttrs(prev, curr)
 	if len(diff) > 0 && st != nil {
-		if err := st.LogAttrs(r.Name(), location.Hub, diff); err != nil {
+		if err := st.LogAttrs(name, location.Hub, diff); err != nil {
 			log.Printf("sensors: %s log attr diff: %v", name, err)
 		}
 	}

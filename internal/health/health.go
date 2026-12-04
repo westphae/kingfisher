@@ -350,11 +350,15 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 	expect := map[string]bool{}
 	if cfg.Devices != nil {
 		for name, d := range cfg.Devices {
+			stream := d.StreamName(name)
 			if !d.Enabled {
-				disabled[name] = true
+				disabled[stream] = true
+				if stream != name {
+					disabled[name] = true
+				}
 				continue
 			}
-			expect[name] = true
+			expect[stream] = true
 		}
 	}
 	for _, name := range in.IIONames {

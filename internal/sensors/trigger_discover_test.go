@@ -60,3 +60,24 @@ func TestBoxcarRatio(t *testing.T) {
 		t.Fatalf("near: got %d", boxcarRatio(30, 25))
 	}
 }
+
+func TestUseBufferedCaptureBMP58xDefaultsOff(t *testing.T) {
+	r := &fakeReader{name: "bmp580"}
+	if useBufferedCapture(r, config.Device{Enabled: true, SampleHz: 10}, 3) {
+		t.Fatal("bmp580 should default to polled")
+	}
+	trueVal := true
+	if !useBufferedCapture(r, config.Device{UseBuffer: &trueVal}, 3) {
+		t.Fatal("explicit use_buffer true should opt in")
+	}
+	falseVal := false
+	if useBufferedCapture(r, config.Device{UseBuffer: &falseVal}, 3) {
+		t.Fatal("explicit false")
+	}
+	if useBufferedCapture(&fakeReader{name: "bmp580"}, config.Device{}, 0) {
+		t.Fatal("no scan channels")
+	}
+	if !useBufferedCapture(&fakeReader{name: "icm45686-gyro"}, config.Device{}, 6) {
+		t.Fatal("other chips still default on")
+	}
+}

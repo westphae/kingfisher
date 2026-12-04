@@ -49,6 +49,11 @@ type Device struct {
 	UseBuffer *bool              `json:"use_buffer,omitempty"`
 	Channels  map[string]Channel `json:"channels,omitempty"`
 	Attrs     map[string]string  `json:"attrs,omitempty"`
+	// Alias, if set, is the hub and flight-DB stream name. The devices
+	// map key remains the kernel IIO name. When unset, Bosch BMP58x chips
+	// on the hub (kernel name bmp580 or bmp581) publish as "cabin_baro"
+	// so they never clash with the wing-pod bmp581 stream.
+	Alias string `json:"alias,omitempty"`
 }
 
 type GPS struct {
@@ -998,8 +1003,17 @@ func Defaults() *Config {
 // DeviceOrDefault returns the configured Device entry for `name`, or a
 // default-enabled entry with the supplied default rate if absent.
 func (c *Config) DeviceOrDefault(name string, defaultHz float64) Device {
-	if d, ok := c.Devices[name]; ok {
-		return d
+	if c != nil && c.Devices != nil {
+		if d, ok := c.Devices[name]; ok {
+			return d
+		}
+		// Also match a configured alias or the default cabin_baro stream
+		// so UI and health lookups work with the published name.
+		for kernel, d := range c.Devices {
+			if d.StreamName(kernel) == name {
+				return d
+			}
+		}
 	}
 	return Device{Enabled: true, SampleHz: defaultHz}
 }
@@ -1014,6 +1028,29 @@ func (d Device) WantBuffer(scanChannels int) bool {
 		return *d.UseBuffer
 	}
 	return true
+}
+
+// CabinBaroStreamName is the default hub/DB name for a cabin IIO BMP58x.
+const CabinBaroStreamName = "cabin_baro"
+
+// IsBMP58x reports whether kernelName is a Bosch BMP580/BMP581 IIO device.
+func IsBMP58x(kernelName string) bool {
+	n := strings.ToLower(strings.TrimSpace(kernelName))
+	return n == "bmp580" || n == "bmp581" ||
+		strings.HasPrefix(n, "bmp580-") || strings.HasPrefix(n, "bmp581-")
+}
+
+// StreamName is the hub and flight-DB device name for this kernel IIO chip.
+// An explicit Alias always wins. Otherwise a hub BMP58x publishes as
+// cabin_baro so it cannot collide with the pod bmp581 stream.
+func (d Device) StreamName(kernelName string) string {
+	if a := strings.TrimSpace(d.Alias); a != "" {
+		return a
+	}
+	if IsBMP58x(kernelName) {
+		return CabinBaroStreamName
+	}
+	return kernelName
 }
 
 // KollsmanInHg returns the configured altimeter setting in inches of mercury,

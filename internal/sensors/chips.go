@@ -39,6 +39,22 @@ var chipFallbacks = map[string]map[string]map[string]ChipAttr{
 			"scale":              {ReadOnly: true},
 		},
 	},
+	// Linux IIO names the BMP581 "bmp580" (same driver as the BMP580).
+	// Oversampling 1..128× per the BMP581 datasheet.
+	"bmp580": bmp58xFallbacks,
+	"bmp581": bmp58xFallbacks,
+}
+
+// bmp58xFallbacks is shared by the bmp580 and bmp581 kernel names.
+var bmp58xFallbacks = map[string]map[string]ChipAttr{
+	"pressure": {
+		"oversampling_ratio": {Options: []string{"1", "2", "4", "8", "16", "32", "64", "128"}},
+		"scale":              {ReadOnly: true},
+	},
+	"temp": {
+		"oversampling_ratio": {Options: []string{"1", "2", "4", "8", "16", "32", "64", "128"}},
+		"scale":              {ReadOnly: true},
+	},
 }
 
 // ChipFallback returns the fallback entry for a given (chip, channel, attr)
