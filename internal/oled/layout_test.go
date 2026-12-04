@@ -119,3 +119,17 @@ func TestFormatCycleCabinPressureInHg(t *testing.T) {
 		t.Fatalf("palt: got %q", got)
 	}
 }
+
+func TestFormatCycleCabinAltitude(t *testing.T) {
+	hub := live.Snapshot{Devices: map[string]live.Sample{
+		"press_alt": {Values: map[string]float64{"pressure_alt_ft": 452, "cabin_alt_ft": 198}},
+	}}
+	got := FormatCycle(hub, config.OLEDCycleItem{Device: "press_alt", Channel: "cabin_alt_ft"})
+	if !strings.Contains(got, "CALT") || !strings.Contains(got, "198") {
+		t.Fatalf("calt: got %q", got)
+	}
+	got = FormatCycle(hub, config.OLEDCycleItem{Device: "press_alt", Channel: "pressure_alt_ft"})
+	if !strings.Contains(got, "PALT") || !strings.Contains(got, "452") {
+		t.Fatalf("palt: got %q", got)
+	}
+}

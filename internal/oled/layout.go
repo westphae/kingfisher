@@ -146,14 +146,30 @@ func FormatCycle(hub live.Snapshot, item config.OLEDCycleItem) string {
 	}
 	sm, ok := hub.Devices[item.Device]
 	if !ok {
-		return strings.ToUpper(shortDev(item.Device) + " -")
+		return strings.ToUpper(shortLabel(item.Device, item.Channel) + " -")
 	}
 	v, ok := sm.Values[item.Channel]
 	if !ok || math.IsNaN(v) {
-		return strings.ToUpper(shortDev(item.Device) + " -")
+		return strings.ToUpper(shortLabel(item.Device, item.Channel) + " -")
 	}
-	label := shortDev(item.Device)
+	label := shortLabel(item.Device, item.Channel)
 	return strings.ToUpper(label + " " + formatValue(item.Channel, v))
+}
+
+func shortLabel(device, channel string) string {
+	if shortDev(device) == "palt" {
+		switch strings.ToLower(channel) {
+		case "cabin_alt_ft":
+			return "calt"
+		case "indicated_alt_ft", "indicated_alt_m":
+			return "ialt"
+		case "density_alt_ft":
+			return "dalt"
+		case "pressure_alt_ft", "pressure_alt_m", "":
+			return "palt"
+		}
+	}
+	return shortDev(device)
 }
 
 func shortDev(name string) string {

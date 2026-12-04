@@ -96,6 +96,10 @@
       {
         "device": "press_alt",
         "channel": "pressure_alt_ft"
+      },
+      {
+        "device": "press_alt",
+        "channel": "cabin_alt_ft"
       }
     ]
   }

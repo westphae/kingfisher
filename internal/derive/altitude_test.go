@@ -82,7 +82,7 @@ func TestFindPressurePa_fallsBackToCabin(t *testing.T) {
 	if !ok {
 		t.Fatal("expected pressure")
 	}
-	if src != PressureSourceCabin {
+	if src != PressureSourceHub {
 		t.Fatalf("source=%v want cabin", src)
 	}
 	if math.Abs(pa-101_325) > 1 {
@@ -208,7 +208,7 @@ func TestFindPressurePa_hubBMP581(t *testing.T) {
 	if !ok {
 		t.Fatal("expected cabin pressure")
 	}
-	if src != PressureSourceCabin {
+	if src != PressureSourceHub {
 		t.Fatalf("source=%v want cabin", src)
 	}
 	if pa != 100_599 {
@@ -222,5 +222,74 @@ func TestFindPressurePa_hubBMP581(t *testing.T) {
 	pa, src, ok = findPressurePa(snap)
 	if !ok || src != PressureSourcePod || pa != 101_325 {
 		t.Fatalf("prefer pod: ok=%v src=%v pa=%v", ok, src, pa)
+	}
+}
+
+func TestCabinAltFt_onlyFromHubBMP581(t *testing.T) {
+	hubPa := 100_599.0
+	want := bmp280.CalcAltitude(hubPa / 100.0)
+	snap := live.Snapshot{
+		Devices: map[string]live.Sample{
+			"bmp581@hub": {
+				Device: "bmp581@hub",
+				Values: map[string]float64{pod.ChStaticP: hubPa, pod.ChStaticTemp: 26.2},
+			},
+			"bmp581": {
+				Device: "bmp581",
+				Values: map[string]float64{pod.ChStaticP: 101_325},
+			},
+		},
+	}
+	got, ok := cabinAltFt(snap)
+	if !ok {
+		t.Fatal("expected cabin altitude from hub")
+	}
+	if got != want {
+		t.Fatalf("cabin alt=%v want %v", got, want)
+	}
+	// Pressure altitude still prefers the pod.
+	pa, src, ok := findPressurePa(snap)
+	if !ok || src != PressureSourcePod || pa != 101_325 {
+		t.Fatalf("palt: ok=%v src=%v pa=%v", ok, src, pa)
+	}
+}
+
+func TestCabinAltFt_absentWithoutHub(t *testing.T) {
+	snap := live.Snapshot{
+		Devices: map[string]live.Sample{
+			"bmp581": {
+				Device: "bmp581",
+				Values: map[string]float64{pod.ChStaticP: 101_325},
+			},
+			"bmp280": {
+				Device: "bmp280",
+				Values: map[string]float64{"pressure_pa": 100_000},
+			},
+		},
+	}
+	if _, ok := cabinAltFt(snap); ok {
+		t.Fatal("CALT must not come from the pod or a legacy cabin IIO")
+	}
+	_, src, ok := findPressurePa(snap)
+	if !ok || src != PressureSourcePod {
+		t.Fatalf("palt source=%v ok=%v want pod", src, ok)
+	}
+}
+
+func TestFindPressurePa_hubFallbackSourceIsHub(t *testing.T) {
+	snap := live.Snapshot{
+		Devices: map[string]live.Sample{
+			"bmp581@hub": {
+				Device: "bmp581@hub",
+				Values: map[string]float64{pod.ChStaticP: 100_599},
+			},
+		},
+	}
+	pa, src, ok := findPressurePa(snap)
+	if !ok || src != PressureSourceHub || pa != 100_599 {
+		t.Fatalf("ok=%v src=%v pa=%v", ok, src, pa)
+	}
+	if PressureSourceCabin != PressureSourceHub {
+		t.Fatal("legacy cabin source code must stay 2")
 	}
 }

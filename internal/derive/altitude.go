@@ -23,9 +23,14 @@ import (
 )
 
 // pressure_source values stored on press_alt (numeric for Values map).
+// 1 is the wing-pod static port; 2 is a hub/cabin baro (bmp581@hub, or a
+// legacy cabin IIO column). The numeric codes are stable so older flight
+// DBs keep their meaning.
 const (
-	PressureSourcePod   = 1 // wing pod static_pressure_pa (BMP581)
-	PressureSourceCabin = 2 // cabin IIO baro (e.g. bmp280)
+	PressureSourcePod = 1
+	PressureSourceHub = 2
+	// PressureSourceCabin is the historical name for PressureSourceHub.
+	PressureSourceCabin = PressureSourceHub
 
 	pressAltDeviceName = "press_alt"
 	kollsmanAttrName   = "kollsman_inhg"
@@ -33,9 +38,10 @@ const (
 
 // AltitudeFromHub reads the latest pressure-bearing device snapshot every
 // 200 ms and publishes pressure altitude as the "press_alt" virtual device.
-// Wing pod static pressure is preferred over cabin IIO. Pressure is Pa;
-// pressure altitudes in ft and m. density_alt_ft uses the paired OAT when
-// available (pod static_temp_c or cabin temp_c).
+// Wing-pod static pressure is preferred for pressure altitude; the hub
+// BMP581 is the fallback and always supplies cabin_alt_ft when present.
+// Pressure is Pa; pressure altitudes in ft and m. density_alt_ft uses the
+// paired temperature from the same source as pressure altitude.
 // baroVSITauS is the EMA time constant (seconds) for baro-derived vertical
 // speed. Baro altitude is noisy, so the raw per-tick rate is heavily
 // smoothed; ~2 s gives a responsive-but-stable VSI trend (real IVSIs lag
@@ -88,6 +94,9 @@ func AltitudeFromHub(ctx context.Context, holder *config.Holder, hub *live.Hub, 
 				if da, ok := DensityAltFtFromPT(pressPa, tempC); ok {
 					vals["density_alt_ft"] = da
 				}
+			}
+			if cabFt, ok := cabinAltFt(snap); ok {
+				vals["cabin_alt_ft"] = cabFt
 			}
 			// Baro vertical speed: EMA-smoothed rate of pressure altitude
 			// (independent of altimeter setting). Reset across long gaps so
@@ -209,34 +218,40 @@ func isaTempCAtPAFt(paFt float64) float64 {
 }
 
 // findPressurePa returns barometric pressure in Pa and a pressure_source code.
-// Prefers the wing-pod bmp581 static pressure over a cabin bmp581@hub
-// (or a legacy IIO pressure_pa column).
+// Prefers the wing-pod bmp581 static pressure for pressure altitude; falls
+// back to the hub bmp581, then to a legacy cabin IIO pressure_pa column.
 func findPressurePa(s live.Snapshot) (pa float64, source float64, ok bool) {
-	wingBaro := pod.DefaultDeviceName(wire.SensorStatic)
-	if sm, have := s.Devices[wingBaro]; have {
-		if v, ok := sm.Values[pod.ChStaticP]; ok && validPressurePa(v) {
-			return v, PressureSourcePod, true
-		}
+	if pa, ok := podStaticPa(s); ok {
+		return pa, PressureSourcePod, true
 	}
+	if pa, ok := hubBMP581Pa(s); ok {
+		return pa, PressureSourceHub, true
+	}
+	wingBaro := pod.DefaultDeviceName(wire.SensorStatic)
 	for name, sm := range s.Devices {
 		if name == "press_alt" || name == pod.DeviceName || name == wingBaro {
 			continue
 		}
 		if pa, ok := cabinPressurePa(sm); ok {
-			return pa, PressureSourceCabin, true
+			return pa, PressureSourceHub, true
 		}
 	}
 	return 0, 0, false
 }
 
 func findOATC(s live.Snapshot, source float64) (float64, bool) {
-	wingBaro := pod.DefaultDeviceName(wire.SensorStatic)
 	switch source {
 	case PressureSourcePod:
-		if sm, ok := s.Devices[wingBaro]; ok {
+		if sm, ok := podStaticSample(s); ok {
 			return sampleTempC(sm, pod.ChStaticTemp)
 		}
-	case PressureSourceCabin:
+	case PressureSourceHub:
+		if sm, ok := hubBMP581Sample(s); ok {
+			if c, ok := sampleTempC(sm, pod.ChStaticTemp, "temp_c", "temp"); ok {
+				return c, true
+			}
+		}
+		wingBaro := pod.DefaultDeviceName(wire.SensorStatic)
 		for name, sm := range s.Devices {
 			if name == "press_alt" || name == pod.DeviceName || name == wingBaro {
 				continue
@@ -247,6 +262,72 @@ func findOATC(s live.Snapshot, source float64) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+func wingBaroName() string {
+	return pod.DefaultDeviceName(wire.SensorStatic)
+}
+
+func podStaticSample(s live.Snapshot) (live.Sample, bool) {
+	name := wingBaroName()
+	if sm, ok := s.Devices[name]; ok {
+		return sm, true
+	}
+	if sm, ok := s.Devices[location.Key(name, location.Pod)]; ok {
+		return sm, true
+	}
+	return live.Sample{}, false
+}
+
+func podStaticPa(s live.Snapshot) (float64, bool) {
+	sm, ok := podStaticSample(s)
+	if !ok {
+		return 0, false
+	}
+	v, ok := sm.Values[pod.ChStaticP]
+	if !ok || !validPressurePa(v) {
+		return 0, false
+	}
+	return v, true
+}
+
+func hubBMP581Sample(s live.Snapshot) (live.Sample, bool) {
+	name := wingBaroName()
+	if sm, ok := s.Devices[location.Key(name, location.Hub)]; ok {
+		return sm, true
+	}
+	for key, sm := range s.Devices {
+		n, loc := location.Split(key)
+		if loc == "" {
+			loc = location.Normalize(sm.Location)
+		}
+		if n == name && loc == location.Hub {
+			return sm, true
+		}
+	}
+	return live.Sample{}, false
+}
+
+func hubBMP581Pa(s live.Snapshot) (float64, bool) {
+	sm, ok := hubBMP581Sample(s)
+	if !ok {
+		return 0, false
+	}
+	v, ok := sm.Values[pod.ChStaticP]
+	if !ok || !validPressurePa(v) {
+		return 0, false
+	}
+	return v, true
+}
+
+// cabinAltFt is the pressure altitude of the cabin, from the hub BMP581
+// only. It is omitted when that chip is not publishing.
+func cabinAltFt(s live.Snapshot) (float64, bool) {
+	pa, ok := hubBMP581Pa(s)
+	if !ok {
+		return 0, false
+	}
+	return bmp280.CalcAltitude(pa / 100.0), true
 }
 
 func sampleTempC(sm live.Sample, keys ...string) (float64, bool) {
