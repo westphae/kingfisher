@@ -157,6 +157,12 @@ func FormatCycle(hub live.Snapshot, item config.OLEDCycleItem) string {
 }
 
 func shortDev(name string) string {
+	switch strings.ToLower(name) {
+	case "cabin_baro":
+		return "cabin"
+	case "press_alt":
+		return "palt"
+	}
 	if len(name) <= 6 {
 		return name
 	}
@@ -178,7 +184,8 @@ func formatValue(ch string, v float64) string {
 	case strings.HasSuffix(ch, "_c"):
 		return fmt.Sprintf("%.0fC", v)
 	case strings.HasSuffix(ch, "_pa"):
-		return fmt.Sprintf("%.0fPa", v)
+		// Aviation altimeter units; 1 inHg = 3386.389 Pa.
+		return fmt.Sprintf("%.2f in", v/3386.389)
 	case strings.HasSuffix(ch, "_v") || ch == "supply_v":
 		return fmt.Sprintf("%.1fV", v)
 	case strings.HasSuffix(ch, "_pct") || ch == "sats":
