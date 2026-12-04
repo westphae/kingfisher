@@ -80,6 +80,12 @@ func (r *iioReader) openIIOBuffer(chans []string, blen int, trigger string) (*ii
 }
 
 func (r *iioReader) bufferBytesAvailable() (int, error) {
+	return r.bufferFramesAvailable()
+}
+
+// bufferFramesAvailable returns IIO buffer/data_available. That sysfs
+// attribute is a count of complete sample frames, not a byte count.
+func (r *iioReader) bufferFramesAvailable() (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s, err := r.d.Attr("buffer/data_available")
@@ -91,6 +97,15 @@ func (r *iioReader) bufferBytesAvailable() (int, error) {
 		return 0, err
 	}
 	return n, nil
+}
+
+// bufferHasFrames reports whether data_available has at least need complete
+// frames ready to read. need is a frame count, never FrameBytes.
+func bufferHasFrames(avail int, err error, need int) bool {
+	if need < 1 {
+		need = 1
+	}
+	return err == nil && avail >= need
 }
 
 // bufferReadTimeout is how long we wait for the kernel to produce at least one
@@ -139,7 +154,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 	}
 
 	dev := holder.Get().DeviceOrDefault(r.Name(), 10)
-	if !dev.WantBuffer(len(chans)) {
+	if !useBufferedCapture(r, dev, len(chans)) {
 		runOne(ctx, r, name, holder, hub, buf, st, reg)
 		return
 	}
@@ -366,7 +381,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		if !dev.Enabled {
 			log.Printf("sensors: %s enabled by config reload — resuming buffered capture", name)
 		}
-		if !newDev.WantBuffer(len(chans)) {
+		if !useBufferedCapture(r, newDev, len(chans)) {
 			log.Printf("sensors: %s: use_buffer off — restart kingfisher to switch to polled mode", name)
 		}
 		if !restartCapture(newDev) {
@@ -400,22 +415,25 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		}
 
 		readTimeout := bufferReadTimeout(hz)
-		frame := iobuf.Layout().FrameBytes
 		// hwfifo drivers (inv_icm45600) push frames on read(); data_available
 		// may stay zero until then — do not treat that as a stall.
-		if frame > 0 && !hwFIFO {
+		needFrames := readBatch
+		if needFrames < 1 {
+			needFrames = 1
+		}
+		if !hwFIFO {
 			waitDeadline := time.Now().Add(readTimeout)
 			for time.Now().Before(waitDeadline) {
 				if ctx.Err() != nil {
 					return
 				}
-				avail, aerr := r.bufferBytesAvailable()
-				if aerr == nil && avail >= frame {
+				avail, aerr := r.bufferFramesAvailable()
+				if bufferHasFrames(avail, aerr, needFrames) {
 					break
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			if avail, aerr := r.bufferBytesAvailable(); aerr != nil || avail < frame {
+			if avail, aerr := r.bufferFramesAvailable(); !bufferHasFrames(avail, aerr, needFrames) {
 				stop := handleStall(context.DeadlineExceeded)
 				if stop {
 					if fallbackToPolled {

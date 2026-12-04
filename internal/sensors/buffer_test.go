@@ -65,3 +65,30 @@ func TestTriggerNameSanitize(t *testing.T) {
 		t.Fatal(triggerName("icm20948_2"))
 	}
 }
+
+func TestBufferHasFramesCountsSamplesNotBytes(t *testing.T) {
+	// A 16-byte BMP58x frame must not require 16 samples before a read.
+	if !bufferHasFrames(1, nil, 1) {
+		t.Fatal("one frame is enough to read one")
+	}
+	if !bufferHasFrames(15, nil, 1) {
+		t.Fatal("15 frames is enough to read 1; do not compare to FrameBytes")
+	}
+	if bufferHasFrames(15, nil, 16) {
+		t.Fatal("15 is not 16 frames")
+	}
+	if bufferHasFrames(0, nil, 1) {
+		t.Fatal("empty buffer is not ready")
+	}
+	if bufferHasFrames(4, assertErr{}, 1) {
+		t.Fatal("error is not ready")
+	}
+	// A zero need is treated as one frame; an empty buffer is still not ready.
+	if bufferHasFrames(0, nil, 0) {
+		t.Fatal("empty buffer with need 0 should not be ready")
+	}
+}
+
+type assertErr struct{}
+
+func (assertErr) Error() string { return "nope" }
