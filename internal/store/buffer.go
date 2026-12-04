@@ -118,9 +118,10 @@ func (b *Buffer) Append(sm live.Sample) {
 	if b.paused.Load() {
 		return
 	}
+	tbl := DeviceTable(sm.Device)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	queue := b.pending[sm.Device]
+	queue := b.pending[tbl]
 	if len(queue) >= MaxPendingPerDevice {
 		// Drop oldest. A slice copy keeps the backing array bounded
 		// over time; otherwise repeated re-slicing leaks memory.
@@ -128,20 +129,20 @@ func (b *Buffer) Append(sm live.Sample) {
 		queue = append(queue[:0], queue[drop:]...)
 		b.droppedRows.Add(uint64(drop))
 	}
-	b.pending[sm.Device] = append(queue, sm)
-	set, ok := b.cols[sm.Device]
+	b.pending[tbl] = append(queue, sm)
+	set, ok := b.cols[tbl]
 	if !ok {
 		set = map[string]bool{}
-		b.cols[sm.Device] = set
+		b.cols[tbl] = set
 	}
 	for k := range sm.Values {
 		c := Sanitize(k)
-		if c == "" {
+		if c == "" || c == "location" {
 			continue
 		}
 		if !set[c] {
 			set[c] = true
-			b.colsOrd[sm.Device] = append(b.colsOrd[sm.Device], c)
+			b.colsOrd[tbl] = append(b.colsOrd[tbl], c)
 		}
 	}
 }

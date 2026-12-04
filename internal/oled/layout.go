@@ -157,16 +157,18 @@ func FormatCycle(hub live.Snapshot, item config.OLEDCycleItem) string {
 }
 
 func shortDev(name string) string {
-	switch strings.ToLower(name) {
-	case "cabin_baro":
-		return "cabin"
+	base := name
+	if i := strings.LastIndex(name, "@"); i > 0 {
+		base = name[:i]
+	}
+	switch strings.ToLower(base) {
 	case "press_alt":
 		return "palt"
 	}
-	if len(name) <= 6 {
-		return name
+	if len(base) <= 6 {
+		return base
 	}
-	return name[:6]
+	return base[:6]
 }
 
 func formatValue(ch string, v float64) string {

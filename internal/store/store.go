@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/westphae/kingfisher/internal/live"
+	"github.com/westphae/kingfisher/internal/location"
 )
 
 type Store struct {
@@ -366,27 +367,50 @@ func (s *Store) UpdateNotes(notes string) error {
 	return err
 }
 
+// DeviceTable is the SQLite table for a live device id. "bmp581@hub" and
+// "bmp581@pod" share the bmp581 table; location is stored on each row.
+func DeviceTable(device string) string {
+	name, _ := location.Split(device)
+	if name == "" {
+		name = device
+	}
+	return sanitize(name)
+}
+
+// SampleLocation is the location tag written with a sample. An explicit
+// Sample.Location wins; otherwise a "@hub"/"@pod" suffix on Device is used.
+func SampleLocation(sm live.Sample) string {
+	if loc := location.Normalize(sm.Location); loc != "" {
+		return loc
+	}
+	_, loc := location.Split(sm.Device)
+	return loc
+}
+
 // EnsureTable creates the per-device table with ts_ns + the named columns if
 // it does not yet exist, or ALTERs it to add columns that arrived later.
 // Columns are REAL; ts_ns is INTEGER NOT NULL. Table and column names are
-// sanitized.
+// sanitized. A location TEXT column is always present so the same chip
+// name can be recorded at hub and pod.
 func (s *Store) EnsureTable(device string, columns []string) error {
-	tbl := sanitize(device)
+	tbl := DeviceTable(device)
 	if tbl == "" {
 		return fmt.Errorf("store: empty device name")
 	}
 	cols := make([]string, 0, len(columns))
 	for _, c := range columns {
 		sc := sanitize(c)
-		if sc == "" || sc == "ts_ns" {
+		if sc == "" || sc == "ts_ns" || sc == "location" {
 			continue
 		}
 		cols = append(cols, sc)
 	}
 	if len(cols) == 0 {
 		// Create an empty table with just ts_ns; columns will be added later.
-		_, err := s.db.Exec(fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %q (ts_ns INTEGER NOT NULL)`, tbl))
-		return err
+		if _, err := s.db.Exec(fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %q (ts_ns INTEGER NOT NULL)`, tbl)); err != nil {
+			return err
+		}
+		return s.ensureLocationColumn(tbl)
 	}
 	colDecl := make([]string, 0, len(cols))
 	for _, c := range cols {
@@ -397,7 +421,10 @@ func (s *Store) EnsureTable(device string, columns []string) error {
 	if _, err := s.db.Exec(stmt); err != nil {
 		return err
 	}
-	return s.addMissingColumns(tbl, cols)
+	if err := s.addMissingColumns(tbl, cols); err != nil {
+		return err
+	}
+	return s.ensureLocationColumn(tbl)
 }
 
 func (s *Store) addMissingColumns(tbl string, want []string) error {
@@ -428,6 +455,31 @@ func (s *Store) addMissingColumns(tbl string, want []string) error {
 	return nil
 }
 
+func (s *Store) ensureLocationColumn(tbl string) error {
+	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%q)`, tbl))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "location" {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(fmt.Sprintf(`ALTER TABLE %q ADD COLUMN location TEXT NOT NULL DEFAULT ''`, tbl))
+	return err
+}
+
 // sqliteVarBudget stays under SQLITE_MAX_VARIABLE_NUMBER. The historical
 // compile-time default is 999; modernc builds raise it, but a single INSERT
 // of a full backlog (MaxPendingPerDevice rows × IMU columns) still exceeds
@@ -442,11 +494,11 @@ func (s *Store) FlushBatch(device string, columns []string, samples []live.Sampl
 	if len(samples) == 0 {
 		return nil
 	}
-	tbl := sanitize(device)
+	tbl := DeviceTable(device)
 	cols := make([]string, 0, len(columns))
 	for _, c := range columns {
 		sc := sanitize(c)
-		if sc == "" || sc == "ts_ns" {
+		if sc == "" || sc == "ts_ns" || sc == "location" {
 			continue
 		}
 		cols = append(cols, sc)
@@ -455,6 +507,7 @@ func (s *Store) FlushBatch(device string, columns []string, samples []live.Sampl
 	for _, c := range cols {
 		colList = append(colList, fmt.Sprintf("%q", c))
 	}
+	colList = append(colList, `"location"`)
 	maxRows := sqliteVarBudget / len(colList)
 	if maxRows < 1 {
 		maxRows = 1
@@ -493,6 +546,7 @@ func execSampleInsert(tx *sql.Tx, tbl string, colList, cols []string, samples []
 				args = append(args, nil)
 			}
 		}
+		args = append(args, SampleLocation(sm))
 	}
 	_, err := tx.Exec(stmt, args...)
 	return err

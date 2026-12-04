@@ -241,3 +241,15 @@ func TestReaderResumeUsesNewRate(t *testing.T) {
 		t.Errorf("resumed rate not applied: low-window reads=%d high-window reads=%d (want high > 3x low)", lowWindow, highWindow)
 	}
 }
+
+func TestPublishedColumnBMP58xUsesPodNames(t *testing.T) {
+	if publishedColumn("bmp580", "pressure", "pressure") != "static_pressure_pa" {
+		t.Fatalf("pressure: %q", publishedColumn("bmp580", "pressure", "pressure"))
+	}
+	if publishedColumn("bmp580", "temp", "temp") != "static_temp_c" {
+		t.Fatalf("temp: %q", publishedColumn("bmp580", "temp", "temp"))
+	}
+	if publishedColumn("icm45686-accel", "accel_x", "accel_x") != "accel_x" {
+		t.Fatalf("imu passthrough")
+	}
+}

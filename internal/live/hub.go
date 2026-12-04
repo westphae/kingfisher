@@ -16,9 +16,10 @@ import (
 // realtime capture time, GPS uses disciplined host wall time, pod reconstructs
 // into host wall time, and derived streams use host wall time at compute time.
 type Sample struct {
-	Device string             `json:"device"`
-	TsNs   int64              `json:"ts_ns"`
-	Values map[string]float64 `json:"values"`
+	Device   string             `json:"device"`
+	Location string             `json:"location,omitempty"`
+	TsNs     int64              `json:"ts_ns"`
+	Values   map[string]float64 `json:"values"`
 }
 
 // Snapshot is the latest sample per device, plus a server-side timestamp so

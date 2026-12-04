@@ -426,9 +426,10 @@ func (c *Client) onBatch(b wire.SampleBatch) {
 			c.lastDropNs.Store(time.Now().UnixNano())
 		}
 		sm := live.Sample{
-			Device: dev,
-			TsNs:   readingNs,
-			Values: values,
+			Device:   dev,
+			Location: location.Pod,
+			TsNs:     readingNs,
+			Values:   values,
 		}
 		c.hub.Publish(sm)
 		if c.buf != nil {

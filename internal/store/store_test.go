@@ -91,10 +91,53 @@ func TestStoreEnsureTableAddsMissingColumns(t *testing.T) {
 		}
 		cols[name] = true
 	}
-	for _, want := range []string{"ts_ns", "a", "b", "c"} {
+	for _, want := range []string{"ts_ns", "a", "b", "c", "location"} {
 		if !cols[want] {
 			t.Fatalf("missing column %q in dev", want)
 		}
+	}
+}
+
+func TestFlushBatchSharesTableByLocation(t *testing.T) {
+	s := openTemp(t)
+	defer s.Close()
+	if err := s.EnsureTable("bmp581", []string{"static_pressure_pa"}); err != nil {
+		t.Fatal(err)
+	}
+	podRows := []live.Sample{{
+		Device: "bmp581", Location: "pod", TsNs: 1,
+		Values: map[string]float64{"static_pressure_pa": 101325},
+	}}
+	hubRows := []live.Sample{{
+		Device: "bmp581@hub", TsNs: 2,
+		Values: map[string]float64{"static_pressure_pa": 100000},
+	}}
+	if err := s.FlushBatch("bmp581", []string{"static_pressure_pa"}, podRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FlushBatch("bmp581@hub", []string{"static_pressure_pa"}, hubRows); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM bmp581`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("rows: got %d want 2", n)
+	}
+	var loc string
+	var pa float64
+	if err := s.DB().QueryRow(`SELECT location, static_pressure_pa FROM bmp581 WHERE ts_ns=2`).Scan(&loc, &pa); err != nil {
+		t.Fatal(err)
+	}
+	if loc != "hub" || pa != 100000 {
+		t.Fatalf("hub row: loc=%q pa=%v", loc, pa)
+	}
+	if err := s.DB().QueryRow(`SELECT location FROM bmp581 WHERE ts_ns=1`).Scan(&loc); err != nil {
+		t.Fatal(err)
+	}
+	if loc != "pod" {
+		t.Fatalf("pod loc: %q", loc)
 	}
 }
 

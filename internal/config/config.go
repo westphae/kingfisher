@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/westphae/kingfisher/internal/location"
 )
 
 // DefaultPath resolves to $XDG_CONFIG_HOME/kingfisher/config.json (typically
@@ -49,10 +51,10 @@ type Device struct {
 	UseBuffer *bool              `json:"use_buffer,omitempty"`
 	Channels  map[string]Channel `json:"channels,omitempty"`
 	Attrs     map[string]string  `json:"attrs,omitempty"`
-	// Alias, if set, is the hub and flight-DB stream name. The devices
-	// map key remains the kernel IIO name. When unset, Bosch BMP58x chips
-	// on the hub (kernel name bmp580 or bmp581) publish as "cabin_baro"
-	// so they never clash with the wing-pod bmp581 stream.
+	// Alias, if set, is the live-hub stream id. The devices map key remains
+	// the kernel IIO name. When unset, a cabin Bosch BMP58x (kernel name
+	// bmp580) publishes as "bmp581@hub": same chip name and columns as the
+	// wing-pod bmp581, distinguished by location.
 	Alias string `json:"alias,omitempty"`
 }
 
@@ -1007,8 +1009,8 @@ func (c *Config) DeviceOrDefault(name string, defaultHz float64) Device {
 		if d, ok := c.Devices[name]; ok {
 			return d
 		}
-		// Also match a configured alias or the default cabin_baro stream
-		// so UI and health lookups work with the published name.
+		// Also match a configured alias or the default hub BMP58x stream
+		// (bmp581@hub) so UI and health lookups work with the published name.
 		for kernel, d := range c.Devices {
 			if d.StreamName(kernel) == name {
 				return d
@@ -1030,8 +1032,10 @@ func (d Device) WantBuffer(scanChannels int) bool {
 	return true
 }
 
-// CabinBaroStreamName is the default hub/DB name for a cabin IIO BMP58x.
-const CabinBaroStreamName = "cabin_baro"
+// HubBMP581Stream is the live-hub / UI id for a cabin IIO BMP58x. The
+// flight-DB table is bmp581 (same as the pod chip); location distinguishes
+// the rows.
+const HubBMP581Stream = "bmp581@hub"
 
 // IsBMP58x reports whether kernelName is a Bosch BMP580/BMP581 IIO device.
 func IsBMP58x(kernelName string) bool {
@@ -1040,15 +1044,23 @@ func IsBMP58x(kernelName string) bool {
 		strings.HasPrefix(n, "bmp580-") || strings.HasPrefix(n, "bmp581-")
 }
 
-// StreamName is the hub and flight-DB device name for this kernel IIO chip.
-// An explicit Alias always wins. Otherwise a hub BMP58x publishes as
-// cabin_baro so it cannot collide with the pod bmp581 stream.
+// isPodBMP581 is the wing-pod static sensor's device name. StreamName must
+// not rewrite that config key to the hub stream.
+func isPodBMP581(name string) bool {
+	return strings.ToLower(strings.TrimSpace(name)) == "bmp581"
+}
+
+// StreamName is the live-hub and UI device id for this kernel IIO chip.
+// An explicit Alias always wins. A hub BMP58x (kernel name bmp580 or a
+// second bmp581) publishes as bmp581@hub so it shares the pod record
+// format and table, distinguished by location, without colliding with the
+// pod's live key "bmp581".
 func (d Device) StreamName(kernelName string) string {
 	if a := strings.TrimSpace(d.Alias); a != "" {
 		return a
 	}
-	if IsBMP58x(kernelName) {
-		return CabinBaroStreamName
+	if IsBMP58x(kernelName) && !isPodBMP581(kernelName) {
+		return location.Key("bmp581", location.Hub)
 	}
 	return kernelName
 }

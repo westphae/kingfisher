@@ -42,7 +42,7 @@ func TestRecordToValues(t *testing.T) {
 		},
 	}
 	colMap := map[string]string{"accel_x": "ax"}
-	vals := recordToValues(rec, colMap)
+	vals := recordToValues(rec, colMap, "")
 	if vals["pressure_pa"] != 101325 {
 		t.Errorf("pressure: got %v want Pa", vals["pressure_pa"])
 	}

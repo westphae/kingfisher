@@ -148,8 +148,20 @@ const KFDisplay = (function () {
     geo: 'geomagnetic',
   };
 
+  function chipName(device) {
+    const i = String(device).lastIndexOf('@');
+    if (i > 0) {
+      const loc = device.slice(i + 1).toLowerCase();
+      if (loc === 'hub' || loc === 'pod' || loc === 'calc' || loc === 'system') {
+        return device.slice(0, i);
+      }
+    }
+    return device;
+  }
+
   function overviewDeviceName(device) {
-    return OVERVIEW_DEVICE_NAMES[device] || device;
+    const chip = chipName(device);
+    return OVERVIEW_DEVICE_NAMES[chip] || OVERVIEW_DEVICE_NAMES[device] || chip;
   }
 
   // Aviation (0, 360]: north is 360, never 0. Matches Go units.Heading360.
@@ -168,7 +180,7 @@ const KFDisplay = (function () {
 
   const PRESSURE_SOURCE_LABEL = {
     1: 'Wing pod (BMP581)',
-    2: 'Cabin baro (e.g. BMP280)',
+    2: 'Cabin (BMP581)',
   };
 
   function fmtNum(v, decimals) {
@@ -1557,6 +1569,7 @@ const KFDisplay = (function () {
     overviewCellClass,
     upsAbsent,
     overviewDeviceName,
+    chipName,
     noSmoothChannel,
     listSmoothGroups,
     smoothGroupLabel,

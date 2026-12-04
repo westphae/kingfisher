@@ -66,7 +66,6 @@
     "bmp580": {
       "enabled": true,
       "sample_hz": 10,
-      "alias": "cabin_baro",
       "attrs": {
         "in_temp_oversampling_ratio": "1",
         "in_pressure_oversampling_ratio": "4"
@@ -87,12 +86,12 @@
         "channel": "soc_pct"
       },
       {
-        "device": "cabin_baro",
-        "channel": "pressure_pa"
+        "device": "bmp581@hub",
+        "channel": "static_pressure_pa"
       },
       {
-        "device": "cabin_baro",
-        "channel": "temp_c"
+        "device": "bmp581@hub",
+        "channel": "static_temp_c"
       },
       {
         "device": "press_alt",

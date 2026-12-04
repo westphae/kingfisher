@@ -100,14 +100,14 @@ func TestDirtyPagesEqual(t *testing.T) {
 
 func TestFormatCycleCabinPressureInHg(t *testing.T) {
 	hub := live.Snapshot{Devices: map[string]live.Sample{
-		"cabin_baro": {Values: map[string]float64{"pressure_pa": 100599, "temp_c": 26.2}},
+		"bmp581@hub": {Values: map[string]float64{"static_pressure_pa": 100599, "static_temp_c": 26.2}},
 		"press_alt":  {Values: map[string]float64{"pressure_alt_ft": 452}},
 	}}
-	got := FormatCycle(hub, config.OLEDCycleItem{Device: "cabin_baro", Channel: "pressure_pa"})
-	if !strings.Contains(got, "CABIN") || !strings.Contains(got, "29.71") || !strings.Contains(got, "IN") {
+	got := FormatCycle(hub, config.OLEDCycleItem{Device: "bmp581@hub", Channel: "static_pressure_pa"})
+	if !strings.Contains(got, "BMP581") || !strings.Contains(got, "29.71") || !strings.Contains(got, "IN") {
 		t.Fatalf("pressure: got %q", got)
 	}
-	got = FormatCycle(hub, config.OLEDCycleItem{Device: "cabin_baro", Channel: "temp_c"})
+	got = FormatCycle(hub, config.OLEDCycleItem{Device: "bmp581@hub", Channel: "static_temp_c"})
 	if !strings.Contains(got, "26C") && !strings.Contains(got, "26 C") {
 		// format is "%.0fC" then ToUpper → "26C"
 		if !strings.Contains(got, "26C") {

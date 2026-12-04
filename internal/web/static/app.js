@@ -72,7 +72,17 @@ function isPodTelemetry(name) {
   return deviceTabGroup(name) === 'pod';
 }
 
+function locationSuffix(name) {
+  const i = String(name).lastIndexOf('@');
+  if (i <= 0) return null;
+  const loc = name.slice(i + 1).toLowerCase();
+  if (loc === 'hub' || loc === 'pod' || loc === 'calc' || loc === 'system') return loc;
+  return null;
+}
+
 function inferDeviceLocation(name) {
+  const suff = locationSuffix(name);
+  if (suff) return suff;
   if (CALC_DEVICES.has(name)) return 'calc';
   if (name === 'system') return 'system';
   if (name === 'gps') return 'hub';

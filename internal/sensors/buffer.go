@@ -11,6 +11,7 @@ import (
 	"github.com/westphae/go-iio"
 	"github.com/westphae/kingfisher/internal/config"
 	"github.com/westphae/kingfisher/internal/live"
+	"github.com/westphae/kingfisher/internal/location"
 	"github.com/westphae/kingfisher/internal/store"
 	"github.com/westphae/kingfisher/internal/units"
 )
@@ -124,7 +125,7 @@ func bufferReadTimeout(hz int) time.Duration {
 	return d
 }
 
-func recordToValues(rec iio.Record, colMap map[string]string) map[string]float64 {
+func recordToValues(rec iio.Record, colMap map[string]string, kernelName string) map[string]float64 {
 	values := make(map[string]float64, len(rec.Values))
 	for ch, v := range rec.Values {
 		if ch == "timestamp_ns" {
@@ -135,9 +136,7 @@ func recordToValues(rec iio.Record, colMap map[string]string) map[string]float64
 		if col == "" {
 			col = store.Sanitize(ch)
 		}
-		if canon := units.ColumnForIIO(ch); canon != "" {
-			col = canon
-		}
+		col = publishedColumn(kernelName, ch, col)
 		values[col] = v
 	}
 	return values
@@ -473,13 +472,13 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		consecutiveStalls = 0
 		stallRestartCycles = 0
 		for i := 0; i < n; i++ {
-			values := recordToValues(recs[i], colMap)
+			values := recordToValues(recs[i], colMap, r.Name())
 			if len(values) == 0 {
 				continue
 			}
 			ts := sampleTimeNs(recs[i], clock)
 			if avgN <= 1 {
-				sm := live.Sample{Device: name, TsNs: ts, Values: values}
+				sm := live.Sample{Device: name, Location: location.Hub, TsNs: ts, Values: values}
 				hub.Publish(sm)
 				if buf != nil {
 					buf.Append(sm)
@@ -505,7 +504,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			// The average represents the middle of the window, not the
 			// last frame. Stamping the end biases fusion by half the
 			// boxcar (about 18 ms at 200 Hz chip / 25 Hz stored).
-			sm := live.Sample{Device: name, TsNs: boxcarMidNs(boxStartNs, ts), Values: avg}
+			sm := live.Sample{Device: name, Location: location.Hub, TsNs: boxcarMidNs(boxStartNs, ts), Values: avg}
 			hub.Publish(sm)
 			if buf != nil {
 				buf.Append(sm)

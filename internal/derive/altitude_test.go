@@ -194,3 +194,33 @@ func TestFindPressurePa_legacyKPa(t *testing.T) {
 		t.Fatalf("Pa=%v want ~101325", pa)
 	}
 }
+
+func TestFindPressurePa_hubBMP581(t *testing.T) {
+	snap := live.Snapshot{
+		Devices: map[string]live.Sample{
+			"bmp581@hub": {
+				Device: "bmp581@hub",
+				Values: map[string]float64{pod.ChStaticP: 100_599, pod.ChStaticTemp: 26.2},
+			},
+		},
+	}
+	pa, src, ok := findPressurePa(snap)
+	if !ok {
+		t.Fatal("expected cabin pressure")
+	}
+	if src != PressureSourceCabin {
+		t.Fatalf("source=%v want cabin", src)
+	}
+	if pa != 100_599 {
+		t.Fatalf("Pa=%v", pa)
+	}
+	// Pod still wins when both are present.
+	snap.Devices["bmp581"] = live.Sample{
+		Device: "bmp581",
+		Values: map[string]float64{pod.ChStaticP: 101_325},
+	}
+	pa, src, ok = findPressurePa(snap)
+	if !ok || src != PressureSourcePod || pa != 101_325 {
+		t.Fatalf("prefer pod: ok=%v src=%v pa=%v", ok, src, pa)
+	}
+}

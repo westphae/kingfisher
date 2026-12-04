@@ -209,7 +209,8 @@ func isaTempCAtPAFt(paFt float64) float64 {
 }
 
 // findPressurePa returns barometric pressure in Pa and a pressure_source code.
-// Prefers pod static_pressure_pa over cabin IIO pressure_pa.
+// Prefers the wing-pod bmp581 static pressure over a cabin bmp581@hub
+// (or a legacy IIO pressure_pa column).
 func findPressurePa(s live.Snapshot) (pa float64, source float64, ok bool) {
 	wingBaro := pod.DefaultDeviceName(wire.SensorStatic)
 	if sm, have := s.Devices[wingBaro]; have {
@@ -241,7 +242,7 @@ func findOATC(s live.Snapshot, source float64) (float64, bool) {
 				continue
 			}
 			if _, ok := cabinPressurePa(sm); ok {
-				return sampleTempC(sm, "temp_c", "temp")
+				return sampleTempC(sm, pod.ChStaticTemp, "temp_c", "temp")
 			}
 		}
 	}
@@ -261,6 +262,9 @@ func sampleTempC(sm live.Sample, keys ...string) (float64, bool) {
 }
 
 func cabinPressurePa(sm live.Sample) (float64, bool) {
+	if v, ok := sm.Values[pod.ChStaticP]; ok && validPressurePa(v) {
+		return v, true
+	}
 	if v, ok := sm.Values["pressure_pa"]; ok && validPressurePa(v) {
 		return v, true
 	}

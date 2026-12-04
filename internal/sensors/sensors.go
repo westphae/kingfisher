@@ -211,7 +211,8 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 		// configuration even if the user never touches the UI.
 		recs := SnapshotAttrs(a.r)
 		if st != nil {
-			if err := st.LogAttrs(a.name, location.Hub, recs); err != nil {
+			devName, loc := attrDevice(a.name)
+			if err := st.LogAttrs(devName, loc, recs); err != nil {
 				log.Printf("sensors: %s log attrs: %v", a.name, err)
 			}
 		}
@@ -349,7 +350,8 @@ func logAttrDiff(r Reader, st *store.Store, reg *Registry, name string, prev []s
 	curr := SnapshotAttrs(r)
 	diff := DiffAttrs(prev, curr)
 	if len(diff) > 0 && st != nil {
-		if err := st.LogAttrs(name, location.Hub, diff); err != nil {
+		devName, loc := attrDevice(name)
+		if err := st.LogAttrs(devName, loc, diff); err != nil {
 			log.Printf("sensors: %s log attr diff: %v", name, err)
 		}
 	}
@@ -427,16 +429,13 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 					continue
 				}
 				v = units.NormalizeIIO(ch, v)
-				col := colMap[ch]
-				if canon := units.ColumnForIIO(ch); canon != "" {
-					col = canon
-				}
+				col := publishedColumn(r.Name(), ch, colMap[ch])
 				values[col] = v
 			}
 			if len(values) == 0 {
 				continue
 			}
-			sm := live.Sample{Device: name, TsNs: time.Now().UnixNano(), Values: values}
+			sm := live.Sample{Device: name, Location: location.Hub, TsNs: time.Now().UnixNano(), Values: values}
 			hub.Publish(sm)
 			if buf != nil {
 				buf.Append(sm)
@@ -450,6 +449,40 @@ func tickInterval(hz float64) time.Duration {
 		hz = 10
 	}
 	return time.Duration(float64(time.Second) / hz)
+}
+
+// attrDevice maps a published stream id to the sensor_attrs device name
+// and location. "bmp581@hub" is stored as device bmp581, location hub.
+func attrDevice(stream string) (string, string) {
+	name, loc := location.Split(stream)
+	if name == "" {
+		name = stream
+	}
+	if loc == "" {
+		loc = location.Hub
+	}
+	return name, loc
+}
+
+// publishedColumn maps an IIO channel to the flight-DB / hub column.
+// A cabin BMP58x uses the same static_pressure_pa / static_temp_c columns
+// as the pod BMP581.
+func publishedColumn(kernelName, ch, col string) string {
+	if canon := units.ColumnForIIO(ch); canon != "" {
+		col = canon
+	}
+	if config.IsBMP58x(kernelName) {
+		switch col {
+		case "pressure_pa":
+			return "static_pressure_pa"
+		case "temp_c":
+			return "static_temp_c"
+		}
+	}
+	if col == "" {
+		return store.Sanitize(ch)
+	}
+	return col
 }
 
 // buildColumnMap maps each IIO channel name to its output column name,
