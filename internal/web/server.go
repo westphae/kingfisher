@@ -205,14 +205,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.hub.SnapshotNow()
-	devs := make([]string, 0, len(snap.Devices))
-	for d := range snap.Devices {
-		if pod.HideLegacyTab(d) {
-			continue
-		}
-		devs = append(devs, d)
-	}
-	data := indexData{Aircraft: s.cfg.Get().Aircraft, Devices: devs}
+	data := indexData{Aircraft: s.cfg.Get().Aircraft, Devices: s.listedDevices(snap)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
@@ -376,12 +369,56 @@ func (s *Server) healthReport(ctx context.Context, cfg *config.Config, free any)
 	return health.Evaluate(in)
 }
 
-// handleDevices returns one entry per discovered IIO device, with the
-// device's name, current configured rate, and whether it is enabled. The
-// UI uses this to render per-device sample-rate inputs.
+// listedHubChipNames is discovered IIO streams plus configured hub chips
+// whose I2C client is still bound, so an unplugged ICM stays on the hub list.
+func (s *Server) listedHubChipNames() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		if n == "" || pod.HideLegacyTab(n) || seen[n] {
+			return
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	for _, n := range s.cfg.IIODeviceNames() {
+		add(n)
+	}
+	for _, n := range sensors.ConfiguredBoundHubStreams(s.cfg.Get(), sensors.BoundI2CClientNames()) {
+		add(n)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// listedDevices seeds the overview chip list: live snapshot, discovered IIO,
+// and I2C-bound configured hub chips (shown absent until they publish).
+func (s *Server) listedDevices(snap live.Snapshot) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		if n == "" || pod.HideLegacyTab(n) || seen[n] {
+			return
+		}
+		seen[n] = true
+		out = append(out, n)
+	}
+	for d := range snap.Devices {
+		add(d)
+	}
+	for _, n := range s.listedHubChipNames() {
+		add(n)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// handleDevices returns one entry per hub IIO stream, including configured
+// chips whose I2C client is bound but IIO is not present. The UI uses this
+// to render per-device sample-rate inputs and to keep those chips listed.
 func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg.Get()
-	names := s.cfg.IIODeviceNames()
+	names := s.listedHubChipNames()
 	type deviceView struct {
 		Name        string   `json:"name"`
 		SampleHz    float64  `json:"sample_hz"`
