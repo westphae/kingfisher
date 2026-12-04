@@ -17,6 +17,7 @@ from analysis.db import (
     connect_ro,
     gps_speed_col,
     gps_speed_to_kt,
+    has_location_rows,
     howgozit_tables,
     list_tables,
     sensor_tables,
@@ -140,7 +141,11 @@ def inspect_db(db_path: Path) -> SessionEntry:
         entry.has_ups = "ups" in sensors
         entry.has_clock_offsets = "clock_offsets" in sensors
         entry.missing_core_cabin = [t for t in CORE_CABIN if t not in sensors]
-        entry.missing_core_pod = [t for t in CORE_POD if t not in sensors]
+        def _core_pod_missing(name: str) -> bool:
+            if name == "bmp581":
+                return not has_location_rows(conn, "bmp581", "pod")
+            return name not in sensors
+        entry.missing_core_pod = [t for t in CORE_POD if _core_pod_missing(t)]
 
         if "_session" in tables:
             try:

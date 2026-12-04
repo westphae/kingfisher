@@ -24,9 +24,13 @@ from analysis.db import (
     gps_speed_col,
     gps_speed_to_kt,
     latest_expected_hz,
+    has_location_rows,
     list_tables,
+    location_predicate,
+    present_locations,
     sensor_tables,
     session_start_ns,
+    stream_id,
     table_columns,
     table_span,
     weather_tables,
@@ -97,12 +101,15 @@ def _load_ts(
     *,
     min_ts_ns: int | None,
     max_rows: int,
+    location: str | None = None,
 ) -> np.ndarray:
     """Load timestamps, optionally only at/after min_ts_ns."""
+    pred, params = location_predicate(conn, table, location)
     if min_ts_ns is not None:
         # Count after cutoff for sampling step
         n = conn.execute(
-            f'SELECT COUNT(*) FROM "{table}" WHERE ts_ns >= ?', (min_ts_ns,)
+            f'SELECT COUNT(*) FROM "{table}" WHERE ts_ns >= ?{pred}',
+            (min_ts_ns, *params),
         ).fetchone()[0]
         if n == 0:
             return np.array([], dtype=np.int64)
@@ -113,8 +120,8 @@ def _load_ts(
                 [
                     r[0]
                     for r in conn.execute(
-                        f'SELECT ts_ns FROM "{table}" WHERE ts_ns >= ? ORDER BY ts_ns',
-                        (min_ts_ns,),
+                        f'SELECT ts_ns FROM "{table}" WHERE ts_ns >= ?{pred} ORDER BY ts_ns',
+                        (min_ts_ns, *params),
                     )
                 ],
                 dtype=np.int64,
@@ -140,14 +147,14 @@ def _load_ts(
             [
                 r[0]
                 for r in conn.execute(
-                    f'SELECT ts_ns FROM "{table}" WHERE (rowid % ?) = 0 ORDER BY ts_ns',
-                    (step,),
+                    f'SELECT ts_ns FROM "{table}" WHERE (rowid % ?) = 0{pred} ORDER BY ts_ns',
+                    (step, *params),
                 )
             ],
             dtype=np.int64,
         )
     return np.array(
-        [r[0] for r in conn.execute(f'SELECT ts_ns FROM "{table}" ORDER BY ts_ns')],
+        [r[0] for r in conn.execute(f'SELECT ts_ns FROM "{table}" WHERE 1=1{pred} ORDER BY ts_ns', params)],
         dtype=np.int64,
     )
 
@@ -158,9 +165,21 @@ def _table_health(
     *,
     session_ns: int | None,
     max_rows: int = 400_000,
+    location: str | None = None,
 ) -> TableHealth:
-    th = TableHealth(table=table)
-    tmin, tmax, n = table_span(conn, table)
+    th = TableHealth(table=stream_id(table, location))
+    pred, params = location_predicate(conn, table, location)
+    if location is None:
+        tmin, tmax, n = table_span(conn, table)
+    else:
+        row = conn.execute(
+            f'SELECT MIN(ts_ns), MAX(ts_ns), COUNT(*) FROM "{table}" WHERE 1=1{pred}',
+            params,
+        ).fetchone()
+        if not row or not row[2]:
+            tmin, tmax, n = None, None, 0
+        else:
+            tmin, tmax, n = row[0], row[1], int(row[2])
     th.rows = n
     weather = table.startswith("wx_")
     if n == 0 or tmin is None or tmax is None:
@@ -178,14 +197,15 @@ def _table_health(
     if session_ns is not None:
         th.rows_pre_session = int(
             conn.execute(
-                f'SELECT COUNT(*) FROM "{table}" WHERE ts_ns < ?', (session_ns,)
+                f'SELECT COUNT(*) FROM "{table}" WHERE ts_ns < ?{pred}',
+                (session_ns, *params),
             ).fetchone()[0]
         )
 
     # Gap/rate window: from session open (hub on). Falls back to full table
     # only if _session is missing.
     analyze_from = session_ns
-    ts = _load_ts(conn, table, min_ts_ns=analyze_from, max_rows=max_rows)
+    ts = _load_ts(conn, table, min_ts_ns=analyze_from, max_rows=max_rows, location=location)
     th.rows_analyzed = int(len(ts)) if analyze_from is not None else n
 
     if len(ts) < 2:
@@ -427,18 +447,23 @@ def _aligned_pod_gaps(
         return 0
 
     def gap_centers(table: str) -> list[int]:
+        loc = "pod" if table == "bmp581" else None
+        pred, params = location_predicate(conn, table, loc)
         if session_ns is not None:
             ts = [
                 r[0]
                 for r in conn.execute(
-                    f'SELECT ts_ns FROM "{table}" WHERE ts_ns >= ? ORDER BY ts_ns',
-                    (session_ns,),
+                    f'SELECT ts_ns FROM "{table}" WHERE ts_ns >= ?{pred} ORDER BY ts_ns',
+                    (session_ns, *params),
                 )
             ]
         else:
             ts = [
                 r[0]
-                for r in conn.execute(f'SELECT ts_ns FROM "{table}" ORDER BY ts_ns')
+                for r in conn.execute(
+                    f'SELECT ts_ns FROM "{table}" WHERE 1=1{pred} ORDER BY ts_ns',
+                    params,
+                )
             ]
         out = []
         for i in range(1, len(ts)):
@@ -477,7 +502,12 @@ def analyze_health(db_path: Path, *, max_rows: int = 400_000) -> SessionHealth:
         all_tables = list_tables(conn)
         sensors = sensor_tables(all_tables)
         sh.missing_core_cabin = [t for t in CORE_CABIN if t not in sensors]
-        sh.missing_core_pod = [t for t in CORE_POD if t not in sensors]
+        def _core_pod_missing(name: str) -> bool:
+            if name == "bmp581":
+                return not has_location_rows(conn, "bmp581", "pod")
+            return name not in sensors
+
+        sh.missing_core_pod = [t for t in CORE_POD if _core_pod_missing(t)]
 
         # wx_* are excluded from sensor_tables (META_PREFIXES) so the catalog
         # does not treat them as IMU streams. They still belong in the health
@@ -486,6 +516,16 @@ def analyze_health(db_path: Path, *, max_rows: int = 400_000) -> SessionHealth:
             # Weather is a post-hoc product: grade its own timeline, not the
             # hub session-start cutoff used for pod backlog.
             window = None if t.startswith("wx_") else sess_ns
+            if t == "bmp581":
+                locs = present_locations(conn, t) or ["pod"]
+                for loc in locs:
+                    th = _table_health(
+                        conn, t, session_ns=window, max_rows=max_rows, location=loc
+                    )
+                    sh.tables.append(th)
+                    if loc == "pod":
+                        sh.pre_session_pod_rows += th.rows_pre_session
+                continue
             th = _table_health(conn, t, session_ns=window, max_rows=max_rows)
             sh.tables.append(th)
             if t in PODISH:

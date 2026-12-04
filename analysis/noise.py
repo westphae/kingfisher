@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from analysis.db import connect_ro, list_tables, table_columns
+from analysis.db import connect_ro, list_tables, location_predicate, present_locations, stream_id, table_columns
 
 G0 = 9.80665
 
@@ -87,6 +87,7 @@ def _load_table_windowed(
     windows: list[tuple[int, int]],
     *,
     max_samples: int,
+    location: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Load (ts_ns, values NxK) from time windows, capped at max_samples."""
     if not windows or table not in list_tables(conn) or not cols:
@@ -96,10 +97,11 @@ def _load_table_windowed(
     parts_v: list[np.ndarray] = []
     n = 0
     for t0, t1 in windows:
+        pred, loc_params = location_predicate(conn, table, location)
         rows = conn.execute(
-            f'SELECT ts_ns, {sel} FROM "{table}" WHERE ts_ns >= ? AND ts_ns < ? '
+            f'SELECT ts_ns, {sel} FROM "{table}" WHERE ts_ns >= ? AND ts_ns < ?{pred} '
             f"ORDER BY ts_ns",
-            (t0, t1),
+            (t0, t1, *loc_params),
         ).fetchall()
         if not rows:
             continue
@@ -208,68 +210,72 @@ def analyze_session_noise(
             if not cols:
                 continue
 
-            ts, stack = _load_table_windowed(
-                conn, table, cols, windows, max_samples=max_samples
-            )
-            if len(ts) < 50:
-                continue
-            d = np.diff(ts) / 1e9
-            d = d[d > 0]
-            med_dt = float(np.median(d)) if len(d) else None
-            hz = (1.0 / med_dt) if med_dt and med_dt > 0 else None
-            sampled_span = max(sampled_span, (ts[-1] - ts[0]) / 1e9)
-
-            device = {
-                "icm45686_accel": "icm45686-accel",
-                "icm45686_gyro": "icm45686-gyro",
-            }.get(table, table)
-            cfg_s = out.attrs.get(f"{device}.sampling_frequency")
-            try:
-                cfg_hz = float(cfg_s) if cfg_s else None
-            except ValueError:
-                cfg_hz = None
-
-            norms = (
-                np.linalg.norm(stack, axis=1) if stack.shape[1] > 1 else stack[:, 0]
-            )
-
-            for i, col in enumerate(cols):
-                v = stack[:, i]
-                # drop NaN rows for this channel
-                ok = np.isfinite(v)
-                if ok.sum() < 50:
+            locs = present_locations(conn, table) if table == "bmp581" else [None]
+            if table == "bmp581" and not locs:
+                locs = ["pod"]
+            for loc in locs:
+                ts, stack = _load_table_windowed(
+                    conn, table, cols, windows, max_samples=max_samples, location=loc
+                )
+                if len(ts) < 50:
                     continue
-                v_ok = v[ok]
-                ts_ok = ts[ok]
-                std = float(np.std(v_ok))
-                std_1s = _std_of_1s_means(ts_ok, v_ok)
-                dens = (std * np.sqrt(med_dt)) if med_dt and med_dt > 0 else None
-                out.channels.append(
-                    ChannelNoise(
-                        table=table,
-                        channel=col,
-                        unit=unit,
-                        n=int(len(v_ok)),
-                        mean=float(np.mean(v_ok)),
-                        std=std,
-                        std_1s=std_1s,
-                        median_dt_ms=(med_dt * 1e3) if med_dt else None,
-                        observed_hz=hz,
-                        noise_density=float(dens) if dens is not None else None,
-                        configured_hz=cfg_hz,
-                        mean_norm=float(np.mean(norms[ok])) if i == 0 else None,
-                        std_norm=float(np.std(norms[ok])) if i == 0 else None,
-                    )
+                d = np.diff(ts) / 1e9
+                d = d[d > 0]
+                med_dt = float(np.median(d)) if len(d) else None
+                hz = (1.0 / med_dt) if med_dt and med_dt > 0 else None
+                sampled_span = max(sampled_span, (ts[-1] - ts[0]) / 1e9)
+
+                device = {
+                    "icm45686_accel": "icm45686-accel",
+                    "icm45686_gyro": "icm45686-gyro",
+                }.get(table, stream_id(table, loc))
+                cfg_s = out.attrs.get(f"{device}.sampling_frequency")
+                try:
+                    cfg_hz = float(cfg_s) if cfg_s else None
+                except ValueError:
+                    cfg_hz = None
+
+                norms = (
+                    np.linalg.norm(stack, axis=1) if stack.shape[1] > 1 else stack[:, 0]
                 )
 
-            col0 = cols[0]
-            v0 = stack[:, 0]
-            ok0 = np.isfinite(v0)
-            if med_dt and ok0.sum() > 50:
-                for tau in (1.0, 10.0):
-                    adev = _allan_adev_at_tau(v0[ok0], med_dt, tau)
-                    if adev is not None:
-                        out.attrs[f"allan_{table}_{col0}_tau{tau:g}"] = adev
+                for i, col in enumerate(cols):
+                    v = stack[:, i]
+                    # drop NaN rows for this channel
+                    ok = np.isfinite(v)
+                    if ok.sum() < 50:
+                        continue
+                    v_ok = v[ok]
+                    ts_ok = ts[ok]
+                    std = float(np.std(v_ok))
+                    std_1s = _std_of_1s_means(ts_ok, v_ok)
+                    dens = (std * np.sqrt(med_dt)) if med_dt and med_dt > 0 else None
+                    out.channels.append(
+                        ChannelNoise(
+                            table=stream_id(table, loc),
+                            channel=col,
+                            unit=unit,
+                            n=int(len(v_ok)),
+                            mean=float(np.mean(v_ok)),
+                            std=std,
+                            std_1s=std_1s,
+                            median_dt_ms=(med_dt * 1e3) if med_dt else None,
+                            observed_hz=hz,
+                            noise_density=float(dens) if dens is not None else None,
+                            configured_hz=cfg_hz,
+                            mean_norm=float(np.mean(norms[ok])) if i == 0 else None,
+                            std_norm=float(np.std(norms[ok])) if i == 0 else None,
+                        )
+                    )
+
+                col0 = cols[0]
+                v0 = stack[:, 0]
+                ok0 = np.isfinite(v0)
+                if med_dt and ok0.sum() > 50:
+                    for tau in (1.0, 10.0):
+                        adev = _allan_adev_at_tau(v0[ok0], med_dt, tau)
+                        if adev is not None:
+                            out.attrs[f"allan_{table}_{col0}_tau{tau:g}"] = adev
 
         out.sampled_s = sampled_span
     except Exception as e:  # noqa: BLE001

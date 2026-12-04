@@ -181,3 +181,124 @@ def gps_speed_to_kt(col: str, value: float) -> float:
     if col == "speed_kt":
         return float(value)
     return float(value) * 1.943844
+
+# --- location on shared chip tables (bmp581 at hub and pod) ---
+
+POD_LIKE_LOCATIONS = ("pod", "", None)
+
+
+def table_has_location(conn: sqlite3.Connection, table: str) -> bool:
+    try:
+        return "location" in table_columns(conn, table)
+    except sqlite3.Error:
+        return False
+
+
+def location_predicate(
+    conn: sqlite3.Connection, table: str, loc: str | None
+) -> tuple[str, tuple]:
+    """SQL fragment and params that restrict rows to ``loc``.
+
+    Legacy tables with no location column are treated as pod. Empty or NULL
+    location values are also treated as pod. ``loc=None`` means every row.
+    """
+    if loc is None:
+        return "", ()
+    loc = loc.strip().lower()
+    if not table_has_location(conn, table):
+        if loc in ("pod", ""):
+            return "", ()
+        return " AND 0", ()
+    if loc in ("pod", ""):
+        return " AND (location = 'pod' OR location = '' OR location IS NULL)", ()
+    return " AND location = ?", (loc,)
+
+
+def has_location_rows(conn: sqlite3.Connection, table: str, loc: str) -> bool:
+    if table not in list_tables(conn):
+        return False
+    pred, params = location_predicate(conn, table, loc)
+    q = f'SELECT 1 FROM "{table}" WHERE 1=1{pred} LIMIT 1'
+    try:
+        return conn.execute(q, params).fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
+def stream_id(table: str, loc: str | None) -> str:
+    if loc and loc not in ("", "pod"):
+        return f"{table}@{loc}"
+    return table
+
+
+def present_locations(conn: sqlite3.Connection, table: str) -> list[str]:
+    """Locations that have at least one row, as 'pod' / 'hub' / ...."""
+    if table not in list_tables(conn):
+        return []
+    if not table_has_location(conn, table):
+        return ["pod"]
+    out: list[str] = []
+    try:
+        rows = conn.execute(f'SELECT DISTINCT location FROM "{table}"').fetchall()
+    except sqlite3.Error:
+        return ["pod"]
+    for (raw,) in rows:
+        loc = (raw or "").strip().lower()
+        if loc in ("", "pod"):
+            if "pod" not in out:
+                out.append("pod")
+        elif loc and loc not in out:
+            out.append(loc)
+    return out
+
+
+def migrate_cabin_baro_table(conn: sqlite3.Connection) -> str:
+    """Copy cabin_baro or bmp580 IIO rows into bmp581 with location=hub.
+
+    Source tables are left in place. Intended for the 2026-12-03 polled
+    session that was recorded as cabin_baro before the stream was renamed.
+    """
+    tables = set(list_tables(conn))
+    source = None
+    for name in ("cabin_baro", "bmp580"):
+        if name in tables:
+            source = name
+            break
+    if source is None:
+        return "no cabin_baro or bmp580 table"
+    cols = set(table_columns(conn, source))
+    press = "pressure_pa" if "pressure_pa" in cols else None
+    temp = "temp_c" if "temp_c" in cols else None
+    if press is None:
+        return f"{source}: no pressure_pa column"
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS bmp581 ("
+        "ts_ns INTEGER NOT NULL, "
+        "static_pressure_pa REAL, "
+        "static_temp_c REAL, "
+        "location TEXT NOT NULL DEFAULT ''"
+        ")"
+    )
+    have = set(table_columns(conn, "bmp581"))
+    for col, decl in (
+        ("static_pressure_pa", "REAL"),
+        ("static_temp_c", "REAL"),
+        ("location", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col not in have:
+            conn.execute(f'ALTER TABLE bmp581 ADD COLUMN {col} {decl}')
+    temp_sel = f'"{temp}"' if temp else "NULL"
+    sql = (
+        "INSERT INTO bmp581 (ts_ns, static_pressure_pa, static_temp_c, location) "
+        f'SELECT ts_ns, "{press}", {temp_sel}, \'hub\' FROM "{source}" '
+        "WHERE ts_ns IS NOT NULL "
+        f'AND "{press}" IS NOT NULL '
+        "AND NOT EXISTS ("
+        "SELECT 1 FROM bmp581 b "
+        f"WHERE b.ts_ns = \"{source}\".ts_ns AND b.location = 'hub'"
+        ")"
+    )
+    conn.execute(sql)
+    n = conn.execute("SELECT changes()").fetchone()[0]
+    conn.commit()
+    return f"copied {n} rows from {source} to bmp581 location=hub"

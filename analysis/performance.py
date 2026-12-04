@@ -11,7 +11,7 @@ Required inputs for a full pass, all on the Pi ``ts_ns`` clock
 
 - ``gps.gs`` (m/s), ``gps.track`` (deg true, only while moving)
 - ``ms4525.airspeed_dp_pa`` and/or ``airspeed.airspeed_dp_cal_pa`` (Pa)
-- ``bmp581.static_pressure_pa`` (Pa) and ``bmp581.static_temp_c`` (°C)
+- ``bmp581.static_pressure_pa`` (Pa) and ``bmp581.static_temp_c`` (°C), wing-pod location
 - ``press_alt.vs_ms`` (m/s) for rate of climb
 - ``compass.heading_true_deg`` for a wind triangle
 
@@ -24,7 +24,7 @@ import math
 import sqlite3
 from dataclasses import dataclass, field
 
-from analysis.db import list_tables, table_columns
+from analysis.db import list_tables, location_predicate, table_columns
 
 # Same constants as internal/derive/airspeed.go and altitude.go.
 MPS_PER_KT = 1.0 / 1.94384
@@ -188,7 +188,7 @@ def summarize(conn: sqlite3.Connection, dp_zero_pa: float = 0.0) -> PerfSummary:
         out.max_gs_kt = max(gs_kt)
 
     dp = _load_dp(conn, tables, dp_zero_pa, out)
-    static = _load(conn, tables, "bmp581", ("ts_ns", "static_pressure_pa", "static_temp_c"))
+    static = _load(conn, tables, "bmp581", ("ts_ns", "static_pressure_pa", "static_temp_c"), location="pod")
     if not static:
         out.notes.append(
             "No bmp581 static pressure/temperature. TAS and density altitude need both."
@@ -320,13 +320,15 @@ def _has_cols(conn, table: str, cols: tuple[str, ...]) -> bool:
     return all(c in have for c in cols)
 
 
-def _load(conn, tables: set[str], table: str, cols: tuple[str, ...]) -> list[dict]:
+def _load(conn, tables: set[str], table: str, cols: tuple[str, ...], location: str | None = None) -> list[dict]:
     if table not in tables or not _has_cols(conn, table, cols):
         return []
     quoted = ", ".join(f'"{c}"' for c in cols)
+    pred, params = location_predicate(conn, table, location)
     try:
         cur = conn.execute(
-            f'SELECT {quoted} FROM "{table}" WHERE ts_ns IS NOT NULL ORDER BY ts_ns'
+            f'SELECT {quoted} FROM "{table}" WHERE ts_ns IS NOT NULL{pred} ORDER BY ts_ns',
+            params,
         )
     except sqlite3.Error:
         return []

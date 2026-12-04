@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from analysis.jpi.parse import Flight
+from analysis.db import location_predicate
 
 # ±15 min. Callers may widen this; the default stays above the ±10 min floor.
 DEFAULT_WINDOW_S = 900.0
@@ -500,10 +501,13 @@ def _load_series(
 ) -> tuple[np.ndarray, np.ndarray] | None:
     if not _has_column(conn, table, column):
         return None
+    loc = "pod" if table == "bmp581" else None
+    pred, params = location_predicate(conn, table, loc)
     rows = conn.execute(
         f'SELECT (ts_ns / 1000000000) * 1000000000, AVG("{column}") '
-        f'FROM "{table}" WHERE "{column}" IS NOT NULL '
-        "GROUP BY ts_ns / 1000000000 ORDER BY 1"
+        f'FROM "{table}" WHERE "{column}" IS NOT NULL{pred} '
+        "GROUP BY ts_ns / 1000000000 ORDER BY 1",
+        params,
     ).fetchall()
     if len(rows) < min_rows:
         return None
