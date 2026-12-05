@@ -72,12 +72,24 @@ func triggerName(uiName string) string {
 func (r *iioReader) openIIOBuffer(chans []string, blen int, trigger string) (*iio.Buffer, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.d.Buffer(iio.BufferOptions{
+	buf, err := r.d.Buffer(iio.BufferOptions{
 		Channels:  chans,
 		Length:    blen,
 		Watermark: 1,
 		Trigger:   trigger,
 	})
+	if err != nil {
+		return nil, err
+	}
+	en, rerr := r.d.Attr("buffer/enable")
+	if err := verifyBufferEnabled(en, rerr); err != nil {
+		_ = buf.Close()
+		return nil, err
+	}
+	// Best-effort FIFO flush; not all drivers expose these attrs.
+	_ = r.d.SetAttr("buffer/hwfifo_flush", "1")
+	_ = r.d.SetAttr("hwfifo_flush", "1")
+	return buf, nil
 }
 
 func (r *iioReader) bufferBytesAvailable() (int, error) {
@@ -222,11 +234,11 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		}
 	}
 	// Close whatever buffer iobuf points to AT RETURN TIME, not the one
-	// captured now: restartCapture / cooldownAndRetryBuffered reassign
-	// iobuf to a freshly opened buffer, and a bare `defer iobuf.Close()`
-	// would close the original (already-closed) one and leak the live
-	// reopened buffer — leaving buffer/enable=1 and the trigger bound in
-	// sysfs on shutdown. The nil guard covers a failed-reopen exit.
+	// captured now: restartCapture reassigns iobuf to a freshly opened
+	// buffer, and a bare `defer iobuf.Close()` would close the original
+	// (already-closed) one and leak the live reopened buffer — leaving
+	// buffer/enable=1 and the trigger bound in sysfs on shutdown. The nil
+	// guard covers a failed-reopen exit.
 	defer func() {
 		if iobuf != nil {
 			_ = iobuf.Close()
@@ -246,6 +258,9 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		}
 		log.Printf("sensors: %s: IIO buffer %d frames @ %d Hz (trigger %s, clock %q, channels %v)",
 			name, blen, hz, triggerLabel, clock, chans)
+		if n := drainIIOBuffer(ctx, iobuf, drainMaxFrames); n > 0 {
+			log.Printf("sensors: %s: drained %d stale buffer frames", name, n)
+		}
 	}
 
 	reload := holder.Subscribe()
@@ -257,19 +272,25 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 	recs := make([]iio.Record, readBatch)
 
 	var (
-		consecutiveStalls  int
-		stallRestartCycles int
-		fallbackToPolled   bool
-		boxSum             map[string]float64
-		boxCount           int
-		boxStartNs         int64
+		recov      bufferRecovery
+		boxSum     map[string]float64
+		boxCount   int
+		boxStartNs int64
 	)
-	const maxStallRestartCycles = 8
 
 	resetBoxcar := func() {
 		boxSum = nil
 		boxCount = 0
 		boxStartNs = 0
+	}
+
+	logRecovery := func(stateChange bool, format string, args ...any) {
+		now := time.Now()
+		if !shouldLogRecovery(recov.lastLog, now, stateChange, recoveryLogInterval) {
+			return
+		}
+		recov.lastLog = now
+		log.Printf(format, args...)
 	}
 
 	restartCapture := func(newDev config.Device) bool {
@@ -314,52 +335,67 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		var err error
 		iobuf, err = r.openIIOBuffer(chans, blen, triggerName)
 		if err != nil {
-			log.Printf("sensors: %s: reopen buffer @ %d Hz: %v", name, hz, err)
+			logRecovery(false, "sensors: %s: reopen buffer @ %d Hz: %v", name, hz, err)
 			return false
 		}
 		clock = iobuf.TimestampClock()
 		readBatch = 1
 		recs = make([]iio.Record, readBatch)
-		consecutiveStalls = 0
-		log.Printf("sensors: %s: IIO buffer restarted %d frames @ %d Hz", name, blen, hz)
+		if n := drainIIOBuffer(ctx, iobuf, drainMaxFrames); n > 0 {
+			logRecovery(false, "sensors: %s: drained %d stale buffer frames", name, n)
+		}
+		logRecovery(recov.failures == 0, "sensors: %s: IIO buffer restarted %d frames @ %d Hz", name, blen, hz)
 		return true
 	}
 
-	// handleStall advances the consecutive-stall counter on a buffer read error
-	// and reports whether the read loop should stop (fall back to polled or the
-	// context ended). A successful mid-stall restart returns false so the loop
-	// keeps reading.
+	var applyReload func()
+
+	// handleStall advances the stall counter on a buffer read error and
+	// restarts capture after a short run of failures. A failed re-enable
+	// leaves iobuf nil so the loop retries with backoff; it never abandons
+	// the buffered path or blocks other sensors. Returns true only when the
+	// parent context is done.
 	handleStall := func(err error) (stop bool) {
 		if ctx.Err() != nil {
 			return true
 		}
-		consecutiveStalls++
-		if consecutiveStalls >= 3 {
-			log.Printf("sensors: %s: buffer stalled (%v) — restarting capture", name, err)
-			consecutiveStalls = 0
-			if restartCapture(dev) {
-				stallRestartCycles++
-				if stallRestartCycles >= maxStallRestartCycles {
-					log.Printf("sensors: %s: buffer restarts exhausted — using polled reads", name)
-					fallbackToPolled = true
-					return true
-				}
-				return false
+		if !recov.noteStall() {
+			if recov.stalls == 1 {
+				log.Printf("sensors: %s: buffer read: %v", name, err)
 			}
-			log.Printf("sensors: %s: buffer restart failed — using polled reads", name)
-			fallbackToPolled = true
-			return true
+			return false
 		}
-		if consecutiveStalls == 1 {
-			log.Printf("sensors: %s: buffer read: %v", name, err)
+		alreadyBackedOff := recov.awaitRead
+		if recov.awaitRead {
+			backoff := recov.noteRestartFail()
+			logRecovery(true, "sensors: %s: buffer still stalled after re-enable — retrying in %s", name, backoff)
+			select {
+			case <-ctx.Done():
+				return true
+			case <-reload:
+				applyReload()
+				return false
+			case <-time.After(backoff):
+			}
+		} else {
+			logRecovery(!recov.recovering, "sensors: %s: buffer stalled (%v) — restarting capture", name, err)
 		}
+		if restartCapture(dev) {
+			recov.noteRestartOK()
+			return false
+		}
+		if alreadyBackedOff {
+			return false
+		}
+		backoff := recov.noteRestartFail()
+		logRecovery(true, "sensors: %s: buffer restart failed — retrying in %s", name, backoff)
 		return false
 	}
 
 	// applyReload reacts to a config change: pause (close the buffer) when the
 	// device is disabled, otherwise (re)start capture and refresh attrs. It is
 	// shared by the paused and running states so both react identically.
-	applyReload := func() {
+	applyReload = func() {
 		cfg := holder.Get()
 		newDev := cfg.DeviceOrDefault(r.Name(), 10)
 		if !newDev.Enabled {
@@ -384,8 +420,14 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			log.Printf("sensors: %s: use_buffer off — restart kingfisher to switch to polled mode", name)
 		}
 		if !restartCapture(newDev) {
+			// Keep the new config so we don't stay "paused" if this was a
+			// disable→enable transition, and retry enable in the main loop.
+			dev = newDev
+			colMap = buildColumnMap(filterDataChannels(chans), dev.Channels)
+			_ = recov.noteRestartFail()
 			return
 		}
+		recov.noteRestartOK()
 		// restartCapture already refreshed `clock` on its successful reopen.
 		prevAttrs = logAttrDiff(r, st, reg, name, prevAttrs)
 		dev = newDev
@@ -393,13 +435,34 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 	}
 
 	for {
-		if !dev.Enabled || iobuf == nil {
+		if !dev.Enabled {
 			select {
 			case <-ctx.Done():
 				return
 			case <-reload:
 				applyReload()
 			}
+			continue
+		}
+		if iobuf == nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-reload:
+				applyReload()
+				continue
+			case <-time.After(recov.backoff()):
+			}
+			if !dev.Enabled || ctx.Err() != nil {
+				continue
+			}
+			logRecovery(false, "sensors: %s: retrying buffer enable", name)
+			if restartCapture(dev) {
+				recov.noteRestartOK()
+				continue
+			}
+			backoff := recov.noteRestartFail()
+			logRecovery(recov.failures == 1, "sensors: %s: buffer restart failed — retrying in %s", name, backoff)
 			continue
 		}
 		select {
@@ -433,19 +496,9 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 				time.Sleep(5 * time.Millisecond)
 			}
 			if avail, aerr := r.bufferFramesAvailable(); !bufferHasFrames(avail, aerr, needFrames) {
-				stop := handleStall(context.DeadlineExceeded)
-				if stop {
-					if fallbackToPolled {
-						if !cooldownAndRetryBuffered(ctx, r, name, holder, hub, buf, st, reg, &iobuf, restartCapture, dev) {
-							return
-						}
-						stallRestartCycles = 0
-						fallbackToPolled = false
-						continue
-					}
+				if handleStall(context.DeadlineExceeded) {
 					return
 				}
-				// retry vs non-retry both fall back to re-reading the buffer.
 				continue
 			}
 		}
@@ -454,23 +507,14 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		n, err := iobuf.Read(readCtx, recs)
 		cancel()
 		if err != nil {
-			stop := handleStall(err)
-			if stop {
-				if fallbackToPolled {
-					if !cooldownAndRetryBuffered(ctx, r, name, holder, hub, buf, st, reg, &iobuf, restartCapture, dev) {
-						return
-					}
-					stallRestartCycles = 0
-					fallbackToPolled = false
-					continue
-				}
+			if handleStall(err) {
 				return
 			}
-			// retry vs non-retry both fall back to re-reading the buffer.
 			continue
 		}
-		consecutiveStalls = 0
-		stallRestartCycles = 0
+		if recov.noteReadOK() {
+			log.Printf("sensors: %s: buffered capture restored", name)
+		}
 		for i := 0; i < n; i++ {
 			values := recordToValues(recs[i], colMap, r.Name())
 			if len(values) == 0 {
@@ -522,52 +566,6 @@ func filterDataChannels(chans []string) []string {
 		}
 	}
 	return out
-}
-
-// cooldownAndRetryBuffered handles the post-exhaustion recovery loop. We
-// close the current buffer, run polled mode for a bounded burst, then try
-// to reopen the buffer; on success the caller resumes buffered capture,
-// on failure the cooldown doubles up to maxCooldown. Returns true
-// when buffered capture is back, false on ctx cancellation.
-func cooldownAndRetryBuffered(
-	ctx context.Context,
-	r *iioReader, name string,
-	holder *config.Holder, hub *live.Hub, buf *store.Buffer, st *store.Store, reg *Registry,
-	iobuf **iio.Buffer,
-	restartCapture func(config.Device) bool,
-	dev config.Device,
-) bool {
-	if *iobuf != nil {
-		_ = (*iobuf).Close()
-		*iobuf = nil
-	}
-	cooldown := 30 * time.Second
-	const maxCooldown = 5 * time.Minute
-	for ctx.Err() == nil {
-		log.Printf("sensors: %s: falling back to polled reads for %s before retrying buffered", name, cooldown)
-		pctx, pcancel := context.WithTimeout(ctx, cooldown)
-		runOne(pctx, r, name, holder, hub, buf, st, reg)
-		pcancel()
-		if ctx.Err() != nil {
-			return false
-		}
-		// Live config may have changed during the polled burst — pick up
-		// the current device snapshot so the reopen uses fresh attrs.
-		curDev := holder.Get().DeviceOrDefault(r.Name(), 10)
-		if !curDev.Enabled {
-			return false
-		}
-		log.Printf("sensors: %s: retrying buffered capture", name)
-		if restartCapture(curDev) {
-			log.Printf("sensors: %s: buffered capture restored", name)
-			return true
-		}
-		cooldown *= 2
-		if cooldown > maxCooldown {
-			cooldown = maxCooldown
-		}
-	}
-	return false
 }
 
 // boxcarMidNs is the midpoint of the first and last kernel timestamps in
