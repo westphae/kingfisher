@@ -48,7 +48,8 @@
 #    Prandtl total  -> SUN-B aft barb -> 6 mm hose -> COTS reducer -> MS4525 +
 #    Prandtl static -> SUN-B middle barb -> same path -> MS4525 -
 #    SUN-B forward (TE) barb capped / unused
-#    Isolated static bay (BMP581) -> BMP581; serviceable cover after heat-set
+#    Isolated static bay (BMP581) -> BMP581 in cup (sensor toward ports); cup
+#    seals to tray land after bench heat-set / gland seal
 #
 #  Pitot: ESA SUN-B (SUN_B_CALIPERS.md), protruding 45 mm and mounted on its
 #  Ø11.76 threaded band — the feature the manufacturer put there for the job.
@@ -323,12 +324,20 @@ Y_PCB = Y_LAND - STANDOFF_H
 # the window has to be big enough to pass a heat-set iron yet small enough to
 # leave a sealing frame, and those two demands do not both fit: all four BMP
 # bosses ended up behind the frame, and the cover screws landed inside the
-# board footprint.  A cup leaves the BMP standing on a completely open wall.
+# board footprint.  The BMP now mounts *inside the cup on the bench* (sensor
+# toward the static ports); the tray keeps only the flange inserts and the
+# hole array.  Heat-set the cup-floor pilots through the open mouth before the
+# bay bolts onto the land — never fish live Qwiic plugs through the glands.
 CUP_WALL = 2.0
 CUP_CLR = 2.0       # plenum clearance around the BMP board
 CUP_TAB = 3.0       # screw tab reach beyond the cup wall
 CUP_FLANGE = 2.5    # flange thickness where it seals to the land
 STATIC_HOLE_D = 1.6
+# Sensor tip must stay clear of the foam/RTV gasket on the land.
+BMP_CLEAR_LAND = 1.5
+# Match BOARD_SPECS["BMP581"]["pcb"] — declared here so CUP_Y0 can use it
+# before BOARD_SPECS is built.
+BMP581_PCB = 1.54
 # 2 rows x 5 cols: spread along X, the flow direction, so the array averages
 # over the pressure gradient rather than sampling one station.  (Briefly 5 x 2
 # to let a wide array sit further forward -- unnecessary now the bay moved.)
@@ -466,11 +475,14 @@ BAY_X0, BAY_X1 = BMP_X0 - CUP_CLR, BMP_X0 + BMP581_L + CUP_CLR
 BAY_Z0, BAY_Z1 = BMP_Z0 - CUP_CLR, BMP_Z0 + BMP581_W + CUP_CLR
 CUP_X1 = BAY_X1 + CUP_WALL + CUP_END
 CUP_Z0, CUP_Z1 = BAY_Z0 - CUP_WALL, BAY_Z1 + CUP_WALL
-# The cup was 16.6 mm deep in Y for a board that needs 5.6, and its glands were
-# cut at the deep end where the BMP581 has nothing -- its two Qwiic connectors
-# sit at the BOARD plane, so a gland down there could never have taken a cable.
-# Sized to the board now: interior clears the components by ~1.4 mm.
-CUP_Y0 = Y_PCB - PCB_T - BMP581_COMP - CUP_WALL - 1.4
+# Cup depth follows the flipped BMP stack on the closed face:
+#   wall + standoff + PCB + components + clearance to the sealing land.
+# Component face looks +Y (toward the static ports); PCB back sits on posts
+# rising from the cup floor.  Glands cut at that board plane (S4).
+CUP_Y0 = (Y_LAND - CUP_WALL - STANDOFF_H - BMP581_PCB - BMP581_COMP
+          - BMP_CLEAR_LAND)
+# World Y of the BMP component face (sensor / Qwiic toward the ports).
+BMP_Y = CUP_Y0 + CUP_WALL + STANDOFF_H + BMP581_PCB
 
 # The ESP32 rides on the cup's outboard-facing back, not on the plate: that is
 # what lets it sit beside the babysitter in the chain without spending 33 mm of
@@ -1034,6 +1046,9 @@ BOARD_SPECS: dict[str, dict] = {
     ),
     "BMP581": dict(
         L=25.31, W=25.18, pcb=1.54, comp=3.08, back=0.0, bay=True,
+        # face_out: component / sensor face toward +Y (static ports), not the
+        # seam.  Mounted on the cup floor, not the tray land.
+        face_out=True,
         holes=[(2.55, 2.55), (22.76, 2.55)],
         nubs=[(2.55, 22.63), (22.76, 22.63)],   # both holes are on the down edge
         conns=[dict(name="qwiic1", edge="fore", at=12.59, w=5.96, need=4.0),
@@ -1064,7 +1079,8 @@ BOARD_PLACEMENT: dict[str, dict] = {
     # Rides on the static bay's back face, not on the plate's land.
     "PROMICRO": dict(x0=PM_X0, z0=PM_Z0, y=PM_Y),
     "BABY":     dict(x0=BABY_X0, z0=BABY_Z0),
-    "BMP581":   dict(x0=BMP_X0, z0=BMP_Z0),
+    # Inside the cup: component face at BMP_Y, posts on the cup floor.
+    "BMP581":   dict(x0=BMP_X0, z0=BMP_Z0, y=BMP_Y),
 }
 
 BOARDS: dict[str, dict] = {
@@ -1173,10 +1189,25 @@ def cup_obstacles() -> list[tuple[float, float, float, float, float, float]]:
 
 
 def board_keepout(b: dict) -> tuple[float, float, float, float, float, float]:
-    """3-D keepout (I6): PCB plus everything hanging off it, in world coords."""
+    """3-D keepout (I6): PCB plus everything hanging off it, in world coords.
+
+    Default boards face the seam: component stack toward −Y from `board_y`.
+    `face_out=True` (BMP581 in the cup) flips that — components toward +Y
+    (static ports), PCB back toward the cup floor.
+    """
     y = board_y(b)
+    # b["pcb"], not the global PCB_T.  Every board's thickness was measured;
+    # using a 1.6 default modelled the Pro Micro's 0.78 mm board as twice its
+    # thickness and charged it 0.8 mm of inboard depth it does not use -- on
+    # the one board where depth is tightest, because its tray adds a floor
+    # outboard and a rim inboard.
+    pcb = b.get("pcb", PCB_T)
+    if b.get("face_out"):
+        return (b["x0"], b["x0"] + b["L"],
+                y - pcb - b.get("back", 0.0), y + b["comp"],
+                b["z0"], b["z0"] + b["W"])
     return (b["x0"], b["x0"] + b["L"],
-            y - b["pcb"] - b["comp"], y + b.get("back", 0.0) + 1.0,
+            y - pcb - b["comp"], y + b.get("back", 0.0) + 1.0,
             b["z0"], b["z0"] + b["W"])
 
 
@@ -1204,25 +1235,15 @@ def board_envelope(b: dict, service: bool = False) -> list[tuple[float, ...]]:
             # Y instead of reaching into a neighbour's X/Z, which is cheap now
             # that the measured component heights turned out far lower than the
             # model assumed.  Conservatively taken over the whole footprint.
-            out.append((x0, x1, y0 - need, y0, z0, z1))
+            if b.get("face_out"):
+                out.append((x0, x1, y1, y1 + need, z0, z1))
+            else:
+                out.append((x0, x1, y0 - need, y0, z0, z1))
         else:
             cx = b["x0"] + c["at"]
             ez0, ez1 = ((z0 - need, z0) if c["edge"] == "down" else (z1, z1 + need))
             out.append((cx - half, cx + half, y0, y1, ez0, ez1))
     return out
-
-
-def board_keepout(b: dict) -> tuple[float, float, float, float, float, float]:
-    """3-D keepout (I6): PCB plus everything hanging off it, in world coords."""
-    y = board_y(b)
-    # b["pcb"], not the global PCB_T.  Every board's thickness was measured;
-    # using a 1.6 default modelled the Pro Micro's 0.78 mm board as twice its
-    # thickness and charged it 0.8 mm of inboard depth it does not use -- on
-    # the one board where depth is tightest, because its tray adds a floor
-    # outboard and a rim inboard.
-    return (b["x0"], b["x0"] + b["L"],
-            y - b.get("pcb", PCB_T) - b["comp"], y + 1.0,
-            b["z0"], b["z0"] + b["W"])
 
 
 # I8: every board is screwed into inserts — an empty hole list is how v2's
@@ -1860,7 +1881,15 @@ def insert_stack_cuts(body: cq.Workplane, x: float, z: float,
 def add_electronics_wall(body: cq.Workplane) -> cq.Workplane:
     """I5/I8: boards wall-mount on the +Y land on RAISED standoffs, inserts
     along Y so the iron enters from the open mating face.  No floor posts —
-    print-1 showed an iron cannot reach the bottom of a well."""
+    print-1 showed an iron cannot reach the bottom of a well.
+
+    Bay boards (`bay=True`, the BMP581) and cover boards (`cover=True`, the
+    Pro Micro) do not get tray posts — their mounts live on `static_bay`.
+    """
+    wall_boards = [b for b in BOARDS.values()
+                   if not b.get("bay") and not b.get("cover")]
+    # Land still spans the bay footprint: the cup seals onto it even though
+    # the BMP posts themselves are no longer here.
     xs = [b["x0"] for b in BOARDS.values()] + [b["x0"] + b["L"] for b in BOARDS.values()]
     zs = [b["z0"] for b in BOARDS.values()] + [b["z0"] + b["W"] for b in BOARDS.values()]
     # Keep the land clear of the inner skin PLANES by half a millimetre.  The
@@ -1877,7 +1906,7 @@ def add_electronics_wall(body: cq.Workplane) -> cq.Workplane:
                 lz1 - lz0)
     body = _union_if_solid(body, land.intersect(full_body_solid(0.0)))
 
-    for b in BOARDS.values():
+    for b in wall_boards:
         y = board_y(b)
         # Screwed standoffs and support-only nubs are the same post; only the
         # nub has no insert bored into it (I8).
@@ -1903,7 +1932,7 @@ def add_electronics_wall(body: cq.Workplane) -> cq.Workplane:
                        b["z0"] + b["W"] + KEEPER_CLR):
                 rail = _box(kx0, ky, kz, klen, Y_LAND + 3.0 - ky, KEEPER_W)
                 body = _union_if_solid(body, rail.intersect(full_body_solid(0.0)))
-    for b in BOARDS.values():
+    for b in wall_boards:
         for hx, hz in board_standoffs(b):
             body = insert_stack_cuts(body, b["x0"] + hx, b["z0"] + hz, board_y(b))
     return body
@@ -1933,9 +1962,9 @@ def cup_screws() -> list[tuple[float, float]]:
 
 
 def add_static_bay(body: cq.Workplane) -> cq.Workplane:
-    """S3/L3: the right half provides a flat sealing land, four inserts and the
-    static port array.  The plenum walls belong to static_bay.stl, so the BMP
-    stands on a completely open wall while its inserts go in."""
+    """S3/L3: the right half provides a flat sealing land, four cup-flange
+    inserts and the static port array.  BMP standoffs / nubs / inserts live on
+    `static_bay.stl` (cup floor), not on this land."""
     for cx, cz in cup_screws():
         body = body.cut(_cyl_y(cx, cz, Y_LAND, INS_DEPTH, INS_HOLE_D / 2))
         skin = skin_y_plus(cx, cz, WALL)
@@ -2226,11 +2255,12 @@ def pm_cover_screws() -> list[tuple[float, float]]:
 def build_static_bay_cup() -> cq.Workplane:
     """S3: the isolated BMP plenum, as a cup that seals to the wall land.
 
-    Replaces the old integral walls + tool window + cover plate.  The BMP is
-    mounted and its inserts heat-set on a completely open wall first; the cup
-    then goes over it on a foam/RTV gasket with four M2.5 into the land.
-    Print it CLOSED FACE DOWN — the flange tabs are then a short overhang at
-    the top rather than a 29 mm bridge over the roof.
+    Bench-build order: heat-set BMP inserts in the cup floor through the open
+    mouth, screw the board in with the sensor toward +Y (the static ports),
+    seal the Qwiic tails through the fore/aft glands, then bolt the finished
+    bay to the tray land on foam/RTV.  Pro Micro pocket / cover stay on the
+    cup's −Y back.  Print CLOSED FACE DOWN — flange tabs are then a short
+    overhang at the top rather than a 29 mm bridge over the roof.
     """
     body = _box(CUP_X0, CUP_Y0, CUP_Z0,
                 CUP_X1 - CUP_X0, Y_LAND - CUP_Y0, CUP_Z1 - CUP_Z0)
@@ -2259,23 +2289,40 @@ def build_static_bay_cup() -> cq.Workplane:
                                CUP_FLANGE + 2.0, LID_SCREW_D / 2))
         body = body.cut(_cyl_y(cx, cz, Y_LAND - CUP_FLANGE - 0.1,
                                LID_CB_DEPTH + 0.1, LID_CB_D / 2))
+
+    # --- BMP581 on the cup floor, sensor toward the static ports -----------
+    # Posts rise from the closed face; insert pilots enter from the open mouth
+    # (−Y into the post from the PCB back).  Nubs have no insert.
+    bmp = BOARDS["BMP581"]
+    floor = CUP_Y0 + CUP_WALL
+    pcb_back = board_y(bmp) - bmp.get("pcb", PCB_T)
+    for hx, hz in board_standoffs(bmp) + board_nubs(bmp):
+        x, z = bmp["x0"] + hx, bmp["z0"] + hz
+        post = _cyl_y(x, z, floor - 0.5, pcb_back - (floor - 0.5),
+                      BOARD_POST_D / 2)
+        body = _union_if_solid(body, post)
+    for hx, hz in board_standoffs(bmp):
+        x, z = bmp["x0"] + hx, bmp["z0"] + hz
+        # Pilot + screw relief into the post toward −Y (cup floor).
+        body = body.cut(_cyl_y(x, z, pcb_back, -INS_DEPTH, INS_HOLE_D / 2))
+        relief = min(INS_DEPTH + SCREW_RELIEF_EXTRA,
+                     pcb_back - (floor - 0.5))
+        if relief > INS_DEPTH:
+            body = body.cut(_cyl_y(x, z, pcb_back, -relief, SCREW_RELIEF_D / 2))
+
     # Qwiic glands so the I2C tails leave the sealed plenum.  There used to be
     # ONE, in the cup's top wall, which nothing could ever have used: the
     # BMP581's two Qwiic connectors are on its fore and aft edges, so a cable
     # leaving upward does not exist.  Two glands is twice the leak path of one
     # -- worth revisiting if the static readings look suspect -- but it is the
     # only arrangement the board's connectors allow without a jumper.
-    bmp = BOARDS["BMP581"]
-    bko = board_keepout(bmp)
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
         gw = c["w"] + 1.5
-        # At the BOARD plane.  The glands used to be cut at the cup's deep end,
-        # y -11.1..-5.6, while the connectors sit at y -2.1..+2.0 -- so they
-        # opened into a part of the plenum the BMP581 has nothing in, and no
-        # cable could ever have passed through one.  Spanned from just behind
-        # the connector body to just past the board's back face.
-        gy0, gy1 = bko[2] - 0.5, board_y(bmp) + 0.5
+        # At the flipped BOARD plane: connectors sit on the +Y component face.
+        # Span from just behind the PCB face to just past the component stack.
+        gy0 = board_y(bmp) - 1.0
+        gy1 = board_y(bmp) + bmp["comp"] + 0.5
         # Spanned from the actual wall bounds, not a hard-coded CUP_WALL+2.0.
         # That depth was sized when the walls were 2.0 thick; growing the cup
         # by CUP_END to carry the pocket made them 3.5 and the cut stopped
@@ -2822,9 +2869,10 @@ def insert_inventory() -> list[dict]:
     most bench time: the BMP581's four pilots sat behind the old static-bay
     frame with no corridor to them at all.
 
-    `access` is where the iron comes from.  "seam" means along +Y from the open
-    mating face, so the corridor from y=0 to the pilot must be clear.  "aft"
-    means along -X from outside the base, which is free space by definition.
+    `access` is where the iron comes from:
+      "seam" — along +Y from the open mating face (corridor y≈0 → pilot)
+      "aft"  — along −X from outside the base (free by construction)
+      "cup"  — along −Y from the open cup mouth on the bench (BMP floor pilots)
     """
     out: list[dict] = []
     for x, z in FLANGE_SCREWS:
@@ -2834,8 +2882,14 @@ def insert_inventory() -> list[dict]:
                         through_right=True))
     for bname, b in BOARDS.items():
         for hx, hz in board_standoffs(b):
-            out.append(dict(name=f"board:{bname}", x=b["x0"] + hx, y=board_y(b),
-                            z=b["z0"] + hz, access="seam"))
+            if b.get("bay"):
+                # Pilot face is the PCB back; iron enters from the open mouth.
+                pcb_back = board_y(b) - b.get("pcb", PCB_T)
+                out.append(dict(name=f"board:{bname}", x=b["x0"] + hx,
+                                y=pcb_back, z=b["z0"] + hz, access="cup"))
+            else:
+                out.append(dict(name=f"board:{bname}", x=b["x0"] + hx,
+                                y=board_y(b), z=b["z0"] + hz, access="seam"))
     for cx, cz in cup_screws():
         out.append(dict(name="static_bay_cup", x=cx, y=Y_LAND, z=cz, access="seam"))
     for cy, cz in TAIL_SCREWS:
@@ -2857,9 +2911,11 @@ def assembly_parts() -> list[tuple[str, cq.Workplane]]:
 
 
 # I7 as a cheap import-time gate, so a board moved down into the rail is caught
-# without waiting for the full solid build.
+# without waiting for the full solid build.  Cup-access BMP pilots also need
+# the insert band: the iron still approaches along Y through the same Z slice.
 for _i in insert_inventory():
-    if _i["access"] == "seam" and _i["y"] > 0.6:
+    if _i["access"] in ("seam", "cup") and (
+            _i["access"] == "cup" or _i["y"] > 0.6):
         assert _i["z"] >= INSERT_Z_MIN - 0.05, (
             f"I7 {_i['name']} pilot at z={_i['z']:.1f} is below "
             f"INSERT_Z_MIN={INSERT_Z_MIN:.1f}; the bottom flange rail sits in "
@@ -2953,7 +3009,8 @@ def render_layout_png() -> str:
 
     ax.add_patch(Rectangle((CUP_X0, CUP_Z0), CUP_X1 - CUP_X0, CUP_Z1 - CUP_Z0,
                            fc="none", ec="k", ls="--", lw=1.2, zorder=3))
-    ax.annotate("static_bay cup", (CUP_X0 + 2.0, CUP_Z0 + 1.2), fontsize=7, zorder=9,
+    ax.annotate("static_bay cup\n(BMP on cup floor, sensor→ports)",
+                (CUP_X0 + 2.0, CUP_Z0 + 1.2), fontsize=7, zorder=9,
                 bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
     for cx, cz in cup_screws():
         ax.add_patch(Circle((cx, cz), BOARD_POST_D / 2, fc="white", ec="saddlebrown",
@@ -3110,11 +3167,13 @@ def render_interior_png() -> str:
     axp.plot(xs, [p[1] for p in sp], "k-", lw=1.2)
     axp.plot(xs, [p[1] - WALL for p in sp], "0.6", lw=1.0)
     axp.axhline(Y_LAND, color="tab:brown", lw=0.9, label="wall land")
-    axp.axhline(Y_PCB, color="tab:brown", ls="--", lw=0.9, label="PCB face (standoffs)")
+    axp.axhline(Y_PCB, color="tab:brown", ls="--", lw=0.9, label="wall PCB face")
+    axp.axhline(BMP_Y, color="gold", ls="--", lw=0.9, label="BMP component face (cup)")
+    axp.axhline(CUP_Y0, color="0.4", ls=":", lw=0.9, label="cup closed face")
     axp.axhline(FLANGE_W, color="tab:red", ls=":", lw=0.9, label="flange rail depth")
     axp.add_patch(Rectangle((BATT_X0, BATT_Y0), BATT_POCKET_X, BATT_POCKET_Y,
                             fc="none", ec="k", lw=1.4))
-    axp.set_title("Plan (X–Y): standoffs raise PCBs off the land; battery on the seam")
+    axp.set_title("Plan (X–Y): wall standoffs + BMP in cup; battery on the seam")
     axp.set_xlabel("X aft (mm)"); axp.set_ylabel("Y right (mm)")
     axp.set_aspect("equal"); axp.grid(alpha=0.3); axp.legend(fontsize=7, ncol=4)
 
