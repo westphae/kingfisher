@@ -100,7 +100,7 @@ rejects the job. The `.step` files carry the same print orientation as the
    |---|---|---|---|
       | A | 44 → 74 | MMC5983 (z 8.5) | MS4525 (z 32) |
       | B | 90 → 116 | — | Qwiic Boost (z 20) |
-      | C | 120 → 157 | static bay cup: BMP581 (z 17.8), **Pro Micro stacked on its back** (z 21.5) | |
+      | C | 120 → 157 | static bay cup: BMP581 on cup floor, sensor→ports (z 17.8); **Pro Micro on cup back** (z 21.5) | |
       | D | 163 → 196 | Battery Babysitter (z 12) | |
 
    Re-packed for print-4 against measured **envelopes** rather than outlines
@@ -141,12 +141,14 @@ rejects the job. The `.step` files carry the same print orientation as the
 3. **Boattail** — empty taper, drain at its forward end, service plate at the base.
 
 The **static bay is a separate cup** (`static_bay.stl`), not walls moulded into
-the right half. The half provides a flat sealing land, four M2.5 inserts on
-±Z tabs clear of the board, and the static port array; the BMP581 is mounted
-and heat-set on a completely open wall, then the cup goes over it on a
-foam/RTV gasket. Integral walls plus a service window could not do both jobs —
-the window has to pass a heat-set iron yet leave a sealing frame, and at a
-25.4 mm board it did neither.
+the right half. The half provides a flat sealing land, four M2.5 land inserts on
+±Z tabs clear of the board, and the static port array. The BMP581 mounts
+**inside the cup on the bench** (inserts in the cup floor, sensor toward the
+static ports); Qwiic glands are sealed there, then the finished bay bolts to
+the land on foam/RTV. Mounting the BMP on the open tray wall and lowering the
+cup over live plugs is how a gland edge shears a connector. Integral walls plus
+a service window also fail — the window has to pass a heat-set iron yet leave a
+sealing frame, and at a 25.4 mm board it did neither.
 
 The **Pro Micro** has no OEM mounting holes, so location and clamping are
 separate jobs — three earlier parts failed by asking one to do both.
