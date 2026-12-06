@@ -19,6 +19,8 @@ pub const PI_IP: [u8; 4] = PI_EP.0;
 /// Parsed UDP port from [`PI_ADDR`].
 pub const PI_PORT: u16 = PI_EP.1;
 
+// 0x0004_000B: a sensor that stops producing is detached (no repeated last
+// sample) and re-probed every 2 s, so a hot-plug is back within ~10 s.
 // 0x0004_000A: after ITPOR write Design Capacity + Design Energy only
 // (TI/SparkFun). Do not poke State Qmax Cell 0 (default 16384 Num;
 // Qmax_mAh = QmaxCell0 * DesignCap / 2^14) or Default Design Cap (chem
@@ -32,7 +34,7 @@ pub const PI_PORT: u16 = PI_EP.1;
 // the power state machine for 53 min on 2026-07-15.
 // 0x0004_0006: three-stage power protocol (burst/protect), Ping keepalive
 // fix, MMC5983 spread-poll harvesting at configured rate.
-pub const FW_VERSION: u32 = 0x0004_000A;
+pub const FW_VERSION: u32 = 0x0004_000B;
 
 /// Sensor poll / uplink cadence (Hz). Mag 50 Hz is a later stretch goal.
 pub const TICK_MS: u64 = 100;

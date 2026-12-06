@@ -14,6 +14,7 @@ import (
 	"github.com/westphae/goflying/sensors/bmp280"
 
 	"github.com/westphae/kingfisher/internal/config"
+	"github.com/westphae/kingfisher/internal/health"
 	"github.com/westphae/kingfisher/internal/live"
 	"github.com/westphae/kingfisher/internal/location"
 	"github.com/westphae/kingfisher/internal/pod"
@@ -279,9 +280,19 @@ func podStaticSample(s live.Snapshot) (live.Sample, bool) {
 	return live.Sample{}, false
 }
 
+// sampleFresh is false once the snapshot clock says this sample stopped
+// updating. A zero timestamp (unit tests, a partial snapshot) stays fresh.
+func sampleFresh(snap live.Snapshot, sm live.Sample) bool {
+	if snap.ServerTsNs == 0 || sm.TsNs == 0 {
+		return true
+	}
+	age := snap.ServerTsNs - sm.TsNs
+	return age >= 0 && age <= int64(health.StaleAfter)
+}
+
 func podStaticPa(s live.Snapshot) (float64, bool) {
 	sm, ok := podStaticSample(s)
-	if !ok {
+	if !ok || !sampleFresh(s, sm) {
 		return 0, false
 	}
 	v, ok := sm.Values[pod.ChStaticP]
@@ -310,7 +321,7 @@ func hubBMP581Sample(s live.Snapshot) (live.Sample, bool) {
 
 func hubBMP581Pa(s live.Snapshot) (float64, bool) {
 	sm, ok := hubBMP581Sample(s)
-	if !ok {
+	if !ok || !sampleFresh(s, sm) {
 		return 0, false
 	}
 	v, ok := sm.Values[pod.ChStaticP]

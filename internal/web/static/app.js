@@ -14,6 +14,7 @@ const state = {
   serverConnected: false,
   wsOpen: false,
   lastWsAt: 0,
+  serverTsNs: 0, // Pi clock from the latest snapshot; compared with sample.ts_ns
   deviceSeenAt: new Map(), // name -> client ms when last WS snapshot included device
   paused: false,
   powerOffAvailable: false,
@@ -1461,6 +1462,7 @@ function noteWsSnapshot(snap) {
   const now = Date.now();
   state.lastWsAt = now;
   if (!snap || !snap.devices) return;
+  if (Number.isFinite(snap.server_ts_ns)) state.serverTsNs = snap.server_ts_ns;
   for (const name of Object.keys(snap.devices)) {
     state.deviceSeenAt.set(name, now);
   }
@@ -2006,8 +2008,12 @@ function setBigText(on) {
 }
 setBigText(bigTextEnabled());
 
-// Stale when the WebSocket stops delivering a device (not when sample.ts_ns
-// ages on the Pi — phone/Pi clock skew and 1 Hz GPS should not grey tiles).
+// Grey a tile when the WebSocket stops delivering it, or when the sample the
+// hub is still holding is older than the publish window on the Pi clock.
+// Compare ts_ns to server_ts_ns from the same snapshot — not to the phone
+// clock — so skew and a healthy 1 Hz GPS do not grey a live tile. A sensor
+// that stopped publishing stays in the snapshot (last value) until something
+// replaces it; that frozen value has to look stale on its own.
 const STALENESS_MS = 4000;
 
 function markStaleness() {
@@ -2015,8 +2021,15 @@ function markStaleness() {
   const linkAgeMs = state.lastWsAt ? now - state.lastWsAt : Infinity;
   for (const name of state.deviceNames) {
     const seen = state.deviceSeenAt.get(name) ?? 0;
-    const ageMs = seen ? now - seen : Infinity;
-    const stale = !state.wsOpen || ageMs > STALENESS_MS;
+    const recvAgeMs = seen ? now - seen : Infinity;
+    const sample = state.devices.get(name);
+    const pubStale = typeof KFDisplay !== 'undefined' && KFDisplay.publishingStale(
+      state.serverTsNs, sample && sample.ts_ns, STALENESS_MS);
+    let ageMs = recvAgeMs;
+    if (state.serverTsNs && sample && sample.ts_ns) {
+      ageMs = Math.max(recvAgeMs, (state.serverTsNs - sample.ts_ns) / 1e6);
+    }
+    const stale = !state.wsOpen || recvAgeMs > STALENESS_MS || pubStale;
     for (const el of document.querySelectorAll(`[data-device="${CSS.escape(name)}"]`)) {
       el.classList.toggle('kf-stale', stale);
       if (stale && Number.isFinite(ageMs)) {

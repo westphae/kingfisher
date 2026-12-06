@@ -1275,6 +1275,14 @@ const KFDisplay = (function () {
     return !(Number(v.gauge_ok) >= 1) && !(Number(v.pld_ok) >= 1);
   }
 
+  // True when a hub sample is older than the publish window on the Pi clock
+  // (server_ts_ns and ts_ns from the same snapshot). A missing timestamp is
+  // not stale — the link-age check covers "never arrived".
+  function publishingStale(serverTsNs, sampleTsNs, windowMs) {
+    if (!serverTsNs || !sampleTsNs || !(windowMs > 0)) return false;
+    return (serverTsNs - sampleTsNs) / 1e6 > windowMs;
+  }
+
   function overviewBlockClass(device, values) {
     if (device === 'ups' && upsAbsent(values)) return 'kf-absent';
     return '';
@@ -1578,6 +1586,7 @@ const KFDisplay = (function () {
     overviewLayout,
     formatOverviewCell,
     overviewBlockClass,
+    publishingStale,
     overviewCellClass,
     upsAbsent,
     overviewDeviceName,

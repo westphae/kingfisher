@@ -521,14 +521,38 @@ pub fn bringup_board(bus: &mut Bus) -> SensorBoard {
     board
 }
 
-/// Base-tick poll loop; re-probes missing sensors every 5 s. Does not return.
+/// No sample for this long means the chip is gone or wedged in a state that
+/// will not produce (unplugged, or powered back into standby while we still
+/// believe the ODR is configured). Detach and let the probe loop init it
+/// fresh. There is no wire "not present" frame: ceasing to enqueue is the
+/// signal, and the Pi ages the last hub sample out instead of repeating it.
+const ABSENT_AFTER_US: u64 = 3_000_000;
+
+/// `produced` refreshes the clock. True when the sensor should be detached.
+fn absent_too_long(last_ok_us: &mut u64, now_us: u64, produced: bool) -> bool {
+    if produced {
+        *last_ok_us = now_us;
+        return false;
+    }
+    now_us.saturating_sub(*last_ok_us) >= ABSENT_AFTER_US
+}
+
+/// Base-tick poll loop; re-probes missing sensors every 2 s. Does not return.
 pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
     use pod_wire::SensorId;
 
     let mut ticker =
         embassy_time::Ticker::every(embassy_time::Duration::from_millis(crate::cfg::TICK_MS));
     let mut attach_ticks: u32 = 0;
-    const ATTACH_INTERVAL: u32 = 50; // 5 s at 10 Hz
+    // 2 s at 10 Hz. Together with ABSENT_AFTER_US this keeps a hot-plug
+    // inside about 10 s: detach, then the next probe inits from scratch.
+    const ATTACH_INTERVAL: u32 = 20;
+
+    let start_us = Instant::now().as_micros();
+    let mut heard_bmp = start_us;
+    let mut heard_mmc = start_us;
+    let mut heard_ms = start_us;
+    let mut heard_bq = start_us;
 
     let mut need_recovery = false;
 
@@ -539,12 +563,17 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
         let mut tick_failures = 0u8;
 
         // Always sample the gauge for sleep/wake policy, even when quiesced.
+        let mut bq_produced = false;
+        let bq_watch = board.bq27441.is_some() && rates::get(SensorId::Battery) > 0;
         if let Some(ref mut bq27441) = board.bq27441 {
             let hz = rates::get(SensorId::Battery);
-            if hz > 0 {
+            if hz == 0 {
+                heard_bq = tick_us;
+            } else {
                 let cap_us = Instant::now().as_micros();
                 match bq27441.read_when_due(bus) {
                     Ok(Some(s)) => {
+                        bq_produced = true;
                         store_latest_battery_v(s.voltage_v);
                         // Feed the live DesignCapacity (0x3C) readback to the
                         // config tracker; it confirms/clears any pending write.
@@ -607,54 +636,80 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                 }
             }
         }
+        if bq_watch && absent_too_long(&mut heard_bq, tick_us, bq_produced) {
+            println!("pod: bq27441 absent; detaching");
+            board.bq27441 = None;
+        }
 
         rates::begin_tick();
         // Wall time intentionally spent awaiting between spread mag polls;
         // excluded from the tick-overrun measurement below.
         let mut slept_us: u64 = 0;
 
+        let mut ms_produced = false;
+        let ms_watch = board.ms4525.is_some() && rates::get(SensorId::Airspeed) > 0;
         if board.ms4525.is_some() {
             let hz = rates::get(SensorId::Airspeed);
-            for _ in 0..rates::poll_budget(SensorId::Airspeed, hz) {
-                if let Some(ref ms4525) = board.ms4525 {
-                    let cap_us = Instant::now().as_micros();
-                    match ms4525.read(bus) {
-                        Ok(s) => {
-                            rates::note_read_ok(SensorId::Airspeed);
-                            push_airspeed(
-                                Reading::Airspeed {
-                                    dp_pa: s.dp_pa,
-                                    temp_c: s.temp_c,
-                                    age_us: 0,
-                                },
-                                cap_us,
-                            );
-                        }
-                        Err(()) => {
-                            tick_failures = tick_failures.saturating_add(1);
-                            if rates::note_read_fail(SensorId::Airspeed) {
-                                need_recovery = true;
+            if hz == 0 {
+                heard_ms = tick_us;
+            } else {
+                for _ in 0..rates::poll_budget(SensorId::Airspeed, hz) {
+                    if let Some(ref ms4525) = board.ms4525 {
+                        let cap_us = Instant::now().as_micros();
+                        match ms4525.read(bus) {
+                            Ok(s) => {
+                                ms_produced = true;
+                                rates::note_read_ok(SensorId::Airspeed);
+                                push_airspeed(
+                                    Reading::Airspeed {
+                                        dp_pa: s.dp_pa,
+                                        temp_c: s.temp_c,
+                                        age_us: 0,
+                                    },
+                                    cap_us,
+                                );
+                            }
+                            Err(()) => {
+                                tick_failures = tick_failures.saturating_add(1);
+                                if rates::note_read_fail(SensorId::Airspeed) {
+                                    need_recovery = true;
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if ms_watch && absent_too_long(&mut heard_ms, tick_us, ms_produced) {
+            println!("pod: ms4525 absent; detaching");
+            board.ms4525 = None;
+        }
+        let mut bmp_produced = false;
+        let bmp_watch = board.bmp581.is_some() && rates::get(SensorId::Static) > 0;
         if let Some(ref mut bmp581) = board.bmp581 {
             let hz = rates::get(SensorId::Static);
-            if hz > 0 {
+            if hz == 0 {
+                heard_bmp = tick_us;
+            } else {
+                let cold = !bmp581.configured();
                 if bmp581.ensure_odr(bus, hz).is_err() {
                     tick_failures = tick_failures.saturating_add(1);
                     if rates::note_read_fail(SensorId::Static) {
                         need_recovery = true;
                     }
                 } else {
+                    if cold {
+                        // Just programmed ODR. FIFO is empty until the first
+                        // conversion; don't count that as the chip leaving.
+                        heard_bmp = tick_us;
+                    }
                     // Stamp with the actual drain moment, not tick start: the
                     // mag spread loop can shift this call within the tick.
                     let drain_us = Instant::now().as_micros();
                     match bmp581.drain_fifo(bus, drain_us) {
                         Ok(frames) => {
                             if !frames.is_empty() {
+                                bmp_produced = true;
                                 rates::note_read_ok(SensorId::Static);
                             }
                             for (s, cap_us) in frames {
@@ -678,20 +733,32 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                 }
             }
         }
+        if bmp_watch && absent_too_long(&mut heard_bmp, tick_us, bmp_produced) {
+            println!("pod: bmp581 absent; detaching");
+            board.bmp581 = None;
+        }
 
         // Mag last: the MMC5983 has no FIFO, so its status bit only ever holds
         // one sample. Harvesting `budget` samples per tick means polling once
         // per sample period, awaiting in between — the bus is idle while we
         // sleep, but the tick's other sensors have already run.
+        let mut mmc_produced = false;
+        let mmc_watch = board.mmc5983.is_some() && rates::get(SensorId::Mag) > 0;
         if let Some(ref mut mmc5983) = board.mmc5983 {
             let hz = rates::get(SensorId::Mag);
-            if hz > 0 {
+            if hz == 0 {
+                heard_mmc = tick_us;
+            } else {
+                let cold = !mmc5983.configured();
                 if mmc5983.ensure_cm_freq(bus, hz).is_err() {
                     tick_failures = tick_failures.saturating_add(1);
                     if rates::note_read_fail(SensorId::Mag) {
                         need_recovery = true;
                     }
                 } else {
+                    if cold {
+                        heard_mmc = tick_us;
+                    }
                     let budget = rates::poll_budget(SensorId::Mag, hz);
                     let spread_us = (1_000_000u64 / hz as u64).min(20_000);
                     // A poll can land just before the sample completes; one
@@ -700,9 +767,9 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                     let mut pushed = 0u32;
                     for i in 0..budget {
                         if i > 0 {
-                            embassy_time::Timer::after(
-                                embassy_time::Duration::from_micros(spread_us),
-                            )
+                            embassy_time::Timer::after(embassy_time::Duration::from_micros(
+                                spread_us,
+                            ))
                             .await;
                             slept_us += spread_us;
                         }
@@ -711,6 +778,7 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                             let cap_us = Instant::now().as_micros();
                             match mmc5983.read_when_ready(bus) {
                                 Ok(Some(s)) => {
+                                    mmc_produced = true;
                                     rates::note_read_ok(SensorId::Mag);
                                     pushed += 1;
                                     push_mag(
@@ -748,6 +816,7 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                     if pushed == 0 && budget > 0 {
                         let cap_us = Instant::now().as_micros();
                         if let Ok(s) = mmc5983.read_sample(bus) {
+                            mmc_produced = true;
                             rates::note_read_ok(SensorId::Mag);
                             push_mag(
                                 Reading::Mag {
@@ -762,6 +831,10 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
                     }
                 }
             }
+        }
+        if mmc_watch && absent_too_long(&mut heard_mmc, tick_us, mmc_produced) {
+            println!("pod: mmc5983 absent; detaching");
+            board.mmc5983 = None;
         }
 
         // Overrun accounting excludes the intentional mag-spread sleeps.
@@ -783,6 +856,8 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
             recover::recover_bus(bus, &mut board);
             need_recovery = false;
         }
+        // Detach updates the Hello mask even when bus recovery did not run.
+        sync_attached(&board);
 
         if board.bmp581.is_none()
             || board.mmc5983.is_none()
@@ -792,7 +867,24 @@ pub async fn run_sensor_poll(bus: &mut Bus, mut board: SensorBoard) {
             attach_ticks = attach_ticks.saturating_add(1);
             if attach_ticks >= ATTACH_INTERVAL {
                 attach_ticks = 0;
+                let had_bmp = board.bmp581.is_some();
+                let had_mmc = board.mmc5983.is_some();
+                let had_ms = board.ms4525.is_some();
+                let had_bq = board.bq27441.is_some();
                 try_attach_missing(bus, &mut board);
+                let now_us = Instant::now().as_micros();
+                if !had_bmp && board.bmp581.is_some() {
+                    heard_bmp = now_us;
+                }
+                if !had_mmc && board.mmc5983.is_some() {
+                    heard_mmc = now_us;
+                }
+                if !had_ms && board.ms4525.is_some() {
+                    heard_ms = now_us;
+                }
+                if !had_bq && board.bq27441.is_some() {
+                    heard_bq = now_us;
+                }
                 sync_attached(&board);
             }
         }
