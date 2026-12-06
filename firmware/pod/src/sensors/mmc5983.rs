@@ -63,6 +63,11 @@ impl Mmc5983 {
         None
     }
 
+    /// True once continuous mode has been programmed for the current ODR.
+    pub fn configured(&self) -> bool {
+        self.active_hz != 0
+    }
+
     pub fn init(&mut self, bus: &mut I2cBus) -> Result<(), ()> {
         for reg in [REG_IC0, REG_IC1, REG_IC2] {
             write_u8(bus, self.addr, reg, 0)?;

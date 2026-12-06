@@ -63,6 +63,11 @@ impl Bmp581 {
         self.addr
     }
 
+    /// True once NORMAL+FIFO has been programmed for the current ODR.
+    pub fn configured(&self) -> bool {
+        self.active_hz != 0
+    }
+
     pub fn probe(bus: &mut I2cBus) -> Option<Self> {
         for addr in [ADDR_SECONDARY, ADDR_PRIMARY] {
             match read_u8(bus, addr, REG_CHIP_ID) {
