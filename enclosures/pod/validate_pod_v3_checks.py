@@ -473,7 +473,8 @@ def check_glands_open(r, pod) -> None:
     Nothing noticed, because a blocked gland leaves a perfectly good solid.
 
     Sampled along the gland's axis rather than compared arithmetically: the
-    arithmetic is what was wrong.
+    arithmetic is what was wrong.  y_mid tracks the flipped BMP board plane
+    (component face toward the ports).
     """
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Pnt
@@ -482,7 +483,8 @@ def check_glands_open(r, pod) -> None:
     cup = pod.build_static_bay_cup().val()
     cls = BRepClass3d_SolidClassifier(cup.wrapped)
     bmp = pod.BOARDS["BMP581"]
-    y_mid = 0.5 * (pod.board_keepout(bmp)[2] + pod.board_y(bmp))
+    # Mid of the gland Y span used in build_static_bay_cup.
+    y_mid = pod.board_y(bmp) + 0.5 * bmp["comp"]
     bad = []
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
@@ -678,13 +680,29 @@ def check_insert_access(r, pod, tray) -> None:
     across the whole bay footprint at y 16.4..25.9, so the BMP581's pilots at
     y=28 had no corridor to them at all, and the fault was invisible to every
     solid check because the geometry was perfectly valid — just unbuildable.
-    """
-    import cadquery as cq
 
+    Cup-access BMP pilots are heat-set on the bench through the open mouth:
+    corridor from the pilot toward +Y (the land / mouth) must be empty in the
+    cup solid.
+    """
     blocked = []
+    cup = None
     for ins in pod.insert_inventory():
+        if ins["access"] == "aft":
+            continue                      # entered from outside the base
+        if ins["access"] == "cup":
+            if cup is None:
+                cup = pod.build_static_bay_cup()
+            # Open mouth at Y_LAND; pilot face at ins["y"] (PCB back).
+            corridor = pod._cyl_y(ins["x"], ins["z"], ins["y"] + 0.2,
+                                  (pod.Y_LAND - 0.5) - (ins["y"] + 0.2),
+                                  pod.BOARD_POST_D / 2)
+            v = cup.val().intersect(corridor.val()).Volume()
+            if v > 5.0:
+                blocked.append((ins, v))
+            continue
         if ins["access"] != "seam":
-            continue                      # aft inserts are entered from outside
+            continue
         if ins["y"] <= 0.6:
             continue                      # flange pilots start at the seam itself
         corridor = pod._cyl_y(ins["x"], ins["z"], 0.5,
@@ -698,10 +716,12 @@ def check_insert_access(r, pod, tray) -> None:
                            for i, v in worst)
         r.fail(f"I7 heat-set iron cannot reach {len(blocked)} insert pilot(s): {detail}")
     else:
-        n = sum(1 for i in pod.insert_inventory() if i["access"] == "seam")
-        r.ok(f"I7 clear Ø{pod.BOARD_POST_D:.0f} corridor to all {n} seam-access "
-             f"pilots (+{sum(1 for i in pod.insert_inventory() if i['access'] == 'aft')} "
-             "entered from outside the base)")
+        inv = pod.insert_inventory()
+        n_seam = sum(1 for i in inv if i["access"] == "seam")
+        n_cup = sum(1 for i in inv if i["access"] == "cup")
+        n_aft = sum(1 for i in inv if i["access"] == "aft")
+        r.ok(f"I7 clear Ø{pod.BOARD_POST_D:.0f} corridor to all {n_seam} seam-access "
+             f"+ {n_cup} cup-access pilots (+{n_aft} entered from outside the base)")
 
 
 def check_part_interference(r, pod, shell, tray) -> None:
@@ -742,6 +762,7 @@ def check_fastener_holes(r, pod, shell, tray) -> None:
 
     cr = BRepClass3d_SolidClassifier(tray.val().wrapped)
     cl = BRepClass3d_SolidClassifier(shell.val().wrapped)
+    cup_cls = None
     filled = []
     for ins in pod.insert_inventory():
         if ins["access"] == "seam":
@@ -757,6 +778,15 @@ def check_fastener_holes(r, pod, shell, tray) -> None:
                 cl.Perform(gp_Pnt(*probe), 1e-7)
                 if cl.State() == TopAbs_IN:
                     filled.append((ins["name"], "cover clearance", probe))
+        elif ins["access"] == "cup":
+            # BMP floor pilots: cut from PCB back toward −Y into the cup post.
+            if cup_cls is None:
+                cup_cls = BRepClass3d_SolidClassifier(
+                    pod.build_static_bay_cup().val().wrapped)
+            probe = (ins["x"], ins["y"] - pod.INS_DEPTH * 0.5, ins["z"])
+            cup_cls.Perform(gp_Pnt(*probe), 1e-7)
+            if cup_cls.State() == TopAbs_IN:
+                filled.append((ins["name"], "pilot", probe))
         else:
             # aft-panel pilots sit in whichever half their y lies in
             probe = (pod.OUTER_L - pod.INS_DEPTH * 0.5, ins["y"], ins["z"])

@@ -259,6 +259,10 @@ Assumed today: L 25.4, W 25.4, component height 8.0, four corner holes.
 **Pass-through wiring agreed: two cables, two glands**, so both connector
 positions matter — they set where the cup's sealed entries go.
 
+**Mount:** board sits on the **cup floor** with the **component / sensor face
+toward the static ports** (+Y). Heat-set and wire on the bench, then bolt the
+finished bay to the tray land — do not fasten the BMP to the open wall first.
+
 **Confirmed: only two holes, both on the down edge (v=2.55).** The board would
 pivot about that line, so the model adds **support nubs** at the two upper
 corners — plain posts to the same height as the standoffs, no insert, no screw.

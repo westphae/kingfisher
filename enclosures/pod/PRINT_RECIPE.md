@@ -126,16 +126,21 @@ skin looks fuzzy or stringy.
 1. Remove supports carefully from the outer skin (cosmetic + aero face).
 2. Deburr mating flange, SUN cradle bore / barb bay, panel USB/rocker/LED holes,
    static holes, screw paths.
-3. Install **M2.5 heat-set inserts** in the **right** flange + **every board
-   standoff** (including Pro Micro clamp posts) + the four static-bay land inserts + the
-   four **aft-panel** bosses (no self-tap, no nubs). Flange and board inserts go
-   in from the **open mating face** (iron along Y) before installing PCBs; BMP
-   through the static-bay window; aft-panel inserts from **outside the base**
+3. Install **M2.5 heat-set inserts** in the **right** flange + **every wall-board
+   standoff** + the four static-bay **land** inserts + the Pro Micro clamp posts
+   on the cup back + the four **aft-panel** bosses (no self-tap, no nubs).
+   Flange and wall-board inserts go in from the **open mating face** (iron along
+   Y) before installing PCBs; aft-panel inserts from **outside the base**
    (iron along X). Left cover is clearance only. Same pilot/depth/screw-relief
-   scheme as the hub case. Mount the BMP581 and heat-set its
-   inserts on the OPEN wall, screw `static_bay.stl` over it on a foam/RTV
-   gasket, then lay the Pro Micro **bare back down on the four pads on the
-   bay's back face** and trap it with `pm_cover.stl` — four screws into the
+   scheme as the hub case.
+   **Static bay on the bench first:** heat-set the BMP581 inserts into the cup
+   floor through the open mouth, screw the board in with the **sensor toward
+   the static ports**, seal the Qwiic tails through the fore/aft glands, then
+   bolt the finished `static_bay.stl` to the tray land on a foam/RTV gasket
+   (four M2.5 into the land inserts). Do **not** mount the BMP on the open
+   tray wall and lower the cup over live plugs — that shears gland edges into
+   the connectors. Then lay the Pro Micro **bare back down on the four pads on
+   the bay's back face** and trap it with `pm_cover.stl` — four screws into the
    bay's bosses. The cover has no roof: the Qwiic sits mid-face and there are
    wires off both long edges, so the whole component side stays open.
 4. **Populate `tail_panel.stl` on the bench, before it goes on the pod** — this
