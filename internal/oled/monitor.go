@@ -21,6 +21,8 @@ const (
 	shiftPeriod = 10 * time.Minute
 	// How long each fail / missing-sensor name stays on the large banner.
 	alertPeriod = 2 * time.Second
+	// Fail reverse / warn outline blinks at 0.5 Hz (1 s on, 1 s off).
+	alertFlashPeriodS = 2
 )
 
 // Sources are the live inputs the monitor reads each tick.
@@ -230,13 +232,16 @@ func (m *Monitor) redraw(now time.Time) {
 		shift = 1
 	}
 	tail := cfg.Aircraft
+	// 0.5 Hz: even Unix second = reverse/outline phase, odd = normal.
+	flash := (now.Unix() % alertFlashPeriodS) == 0
 	v := View{
-		Health:    rep,
-		AlertIdx:  m.alertIdx,
-		CycleText: cycle,
-		ClockHHMM: ClockHHMM(now),
-		Tail:      tail,
-		Shift:     shift,
+		Health:     rep,
+		AlertIdx:   m.alertIdx,
+		CycleText:  cycle,
+		ClockHHMM:  ClockHHMM(now),
+		Tail:       tail,
+		Shift:      shift,
+		AlertFlash: flash,
 	}
 	if err := m.disp.Draw(Render(v)); err != nil {
 		log.Printf("oled: draw: %v", err)
