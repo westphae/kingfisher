@@ -50,35 +50,76 @@ func TestRender_allOKHasAlertAndGlyphs(t *testing.T) {
 func TestRender_failInvertsAlertBand(t *testing.T) {
 	rep := health.Evaluate(health.GatherIn{}) // no GPS → fail
 	ok := Render(View{Health: healthyReport()})
-	bad := Render(View{Health: rep})
-	if !bad.RowHasPixels(22, 39) {
+	rev := Render(View{Health: rep, AlertFlash: true})
+	norm := Render(View{Health: rep, AlertFlash: false})
+	if !rev.RowHasPixels(22, 39) {
 		t.Fatal("fail alert empty")
 	}
-	// Fail band is filled (many more pixels than the OK outline text).
-	var nOK, nBad int
+	// Reverse phase fills the band; normal phase is just the text.
+	var nOK, nRev, nNorm int
 	for y := 22; y <= 39; y++ {
 		for x := 0; x < width; x++ {
 			p, bit := y/8, byte(1)<<uint(y%8)
 			if ok.Pages[p][x]&bit != 0 {
 				nOK++
 			}
-			if bad.Pages[p][x]&bit != 0 {
-				nBad++
+			if rev.Pages[p][x]&bit != 0 {
+				nRev++
+			}
+			if norm.Pages[p][x]&bit != 0 {
+				nNorm++
 			}
 		}
 	}
-	if nBad <= nOK {
-		t.Fatalf("expected filled fail band (bad=%d ok=%d)", nBad, nOK)
+	if nRev <= nOK {
+		t.Fatalf("expected filled fail band (rev=%d ok=%d)", nRev, nOK)
+	}
+	if nNorm >= nRev {
+		t.Fatalf("normal flash phase should not fill band (norm=%d rev=%d)", nNorm, nRev)
 	}
 }
 
 func TestFormatCycle(t *testing.T) {
 	hub := live.Snapshot{Devices: map[string]live.Sample{
-		"airspeed": {Values: map[string]float64{"ias_kt": 142.2}},
+		"airspeed": {Values: map[string]float64{"ias_kt": 142.2, "tas_kt": 150}},
+		"ahrs": {Values: map[string]float64{
+			"roll": -1.2, "pitch": 3.5, "yaw": 187, "g_load": 1.02,
+			"slip_skid": 0.1, "turn_rate_deg_s": 2.5,
+		}},
+		"bmp581":     {Values: map[string]float64{"static_pressure_pa": 101325, "static_temp_c": 18.4}},
+		"bmp581@hub": {Values: map[string]float64{"static_pressure_pa": 100599, "static_temp_c": 26.2}},
+		"gps":        {Values: map[string]float64{"sats": 12, "gs": 50, "track": 270}},
+		"compass":    {Values: map[string]float64{"heading_mag_deg": 265, "heading_true_deg": 270}},
 	}}
-	got := FormatCycle(hub, config.OLEDCycleItem{Device: "airspeed", Channel: "ias_kt"})
-	if !strings.Contains(got, "142") || !strings.Contains(got, "KT") {
-		t.Fatalf("got %q", got)
+	cases := []struct {
+		dev, ch, want string
+	}{
+		{"airspeed", "ias_kt", "IAS 142 KT"},
+		{"airspeed", "tas_kt", "TAS 150 KT"},
+		{"ahrs", "roll", "ROLL -1 DEG"},
+		{"ahrs", "pitch", "PITCH 4 DEG"},
+		{"ahrs", "yaw", "YAW 187 DEG"},
+		{"ahrs", "g_load", "G 1.02"},
+		{"ahrs", "slip_skid", "SLIP 0.10"},
+		{"ahrs", "turn_rate_deg_s", "TURN 2.5 /S"},
+		{"bmp581", "static_pressure_pa", "POD P 29.92 IN"},
+		{"bmp581", "static_temp_c", "POD T 18C"},
+		{"bmp581@hub", "static_pressure_pa", "HUB P 29.71 IN"},
+		{"bmp581@hub", "static_temp_c", "HUB T 26C"},
+		{"gps", "sats", "SATS 12"},
+		{"gps", "gs", "GS 97 KT"},
+		{"gps", "track", "TRK 270 DEG"},
+		{"compass", "heading_mag_deg", "HDG 265 DEG"},
+		{"compass", "heading_true_deg", "THDG 270 DEG"},
+	}
+	for _, tc := range cases {
+		got := FormatCycle(hub, config.OLEDCycleItem{Device: tc.dev, Channel: tc.ch})
+		if got != tc.want {
+			t.Errorf("%s.%s: got %q want %q", tc.dev, tc.ch, got, tc.want)
+		}
+		if len(got) > 21 {
+			t.Errorf("%s.%s: %q exceeds 21 chars", tc.dev, tc.ch, got)
+		}
 	}
 }
 
@@ -104,18 +145,15 @@ func TestFormatCycleCabinPressureInHg(t *testing.T) {
 		"press_alt":  {Values: map[string]float64{"pressure_alt_ft": 452}},
 	}}
 	got := FormatCycle(hub, config.OLEDCycleItem{Device: "bmp581@hub", Channel: "static_pressure_pa"})
-	if !strings.Contains(got, "BMP581") || !strings.Contains(got, "29.71") || !strings.Contains(got, "IN") {
+	if got != "HUB P 29.71 IN" {
 		t.Fatalf("pressure: got %q", got)
 	}
 	got = FormatCycle(hub, config.OLEDCycleItem{Device: "bmp581@hub", Channel: "static_temp_c"})
-	if !strings.Contains(got, "26C") && !strings.Contains(got, "26 C") {
-		// format is "%.0fC" then ToUpper → "26C"
-		if !strings.Contains(got, "26C") {
-			t.Fatalf("temp: got %q", got)
-		}
+	if got != "HUB T 26C" {
+		t.Fatalf("temp: got %q", got)
 	}
 	got = FormatCycle(hub, config.OLEDCycleItem{Device: "press_alt", Channel: "pressure_alt_ft"})
-	if !strings.Contains(got, "PALT") || !strings.Contains(got, "452") {
+	if got != "PALT 452 FT" {
 		t.Fatalf("palt: got %q", got)
 	}
 }

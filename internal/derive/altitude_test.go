@@ -3,6 +3,7 @@ package derive
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/westphae/goflying/sensors/bmp280"
 
@@ -217,6 +218,38 @@ func TestFindPressurePa_hubBMP581(t *testing.T) {
 	// Pod still wins when both are present.
 	snap.Devices["bmp581"] = live.Sample{
 		Device: "bmp581",
+		Values: map[string]float64{pod.ChStaticP: 101_325},
+	}
+	pa, src, ok = findPressurePa(snap)
+	if !ok || src != PressureSourcePod || pa != 101_325 {
+		t.Fatalf("prefer pod: ok=%v src=%v pa=%v", ok, src, pa)
+	}
+}
+
+func TestFindPressurePa_stalePodFallsBackToHub(t *testing.T) {
+	now := time.Now().UnixNano()
+	snap := live.Snapshot{
+		ServerTsNs: now,
+		Devices: map[string]live.Sample{
+			"bmp581": {
+				Device: "bmp581",
+				TsNs:   now - int64(10*time.Second),
+				Values: map[string]float64{pod.ChStaticP: 90_000},
+			},
+			"bmp581@hub": {
+				Device: "bmp581@hub",
+				TsNs:   now,
+				Values: map[string]float64{pod.ChStaticP: 100_599},
+			},
+		},
+	}
+	pa, src, ok := findPressurePa(snap)
+	if !ok || src != PressureSourceHub || pa != 100_599 {
+		t.Fatalf("stale pod should fall back: ok=%v src=%v pa=%v", ok, src, pa)
+	}
+	snap.Devices["bmp581"] = live.Sample{
+		Device: "bmp581",
+		TsNs:   now,
 		Values: map[string]float64{pod.ChStaticP: 101_325},
 	}
 	pa, src, ok = findPressurePa(snap)

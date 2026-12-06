@@ -128,6 +128,25 @@ func TestCalcTASKt_missingInputs(t *testing.T) {
 	}
 }
 
+func TestFindPitot_stale(t *testing.T) {
+	now := time.Now().UnixNano()
+	snap := live.Snapshot{
+		ServerTsNs: now,
+		Devices: map[string]live.Sample{
+			"ms4525": {
+				TsNs: now - int64(10*time.Second),
+				Values: map[string]float64{
+					pod.ChAirspeedDP:   500,
+					pod.ChAirspeedTemp: 25,
+				},
+			},
+		},
+	}
+	if _, _, ok := findPitot(snap); ok {
+		t.Fatal("stale pitot should not publish")
+	}
+}
+
 func TestFindPitot_present(t *testing.T) {
 	snap := live.Snapshot{
 		Devices: map[string]live.Sample{
@@ -184,9 +203,10 @@ func TestAirspeedFromHub_publishes(t *testing.T) {
 	holder := config.NewHolder("", config.Defaults())
 	go AirspeedFromHub(ctx, holder, hub, nil)
 
+	nowNs := time.Now().UnixNano()
 	hub.Publish(live.Sample{
 		Device: "ms4525",
-		TsNs:   1,
+		TsNs:   nowNs,
 		Values: map[string]float64{
 			pod.ChAirspeedDP:   1621,
 			pod.ChAirspeedTemp: 28,
@@ -194,7 +214,7 @@ func TestAirspeedFromHub_publishes(t *testing.T) {
 	})
 	hub.Publish(live.Sample{
 		Device: "bmp581",
-		TsNs:   1,
+		TsNs:   nowNs,
 		Values: map[string]float64{
 			pod.ChStaticP:    101_325,
 			pod.ChStaticTemp: 30,

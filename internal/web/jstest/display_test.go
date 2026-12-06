@@ -194,3 +194,22 @@ func TestOverviewCabinAltOnlyWhenPresent(t *testing.T) {
 		t.Fatalf("source hub: %q", got)
 	}
 }
+
+func TestPublishingStale(t *testing.T) {
+	vm := newDisplayVM(t)
+	cases := []struct {
+		expr string
+		want string
+	}{
+		{`String(window.D.publishingStale(0, 1, 4000))`, "false"},
+		{`String(window.D.publishingStale(10000000000, 0, 4000))`, "false"},
+		{`String(window.D.publishingStale(10000000000, 9000000000, 4000))`, "false"},
+		{`String(window.D.publishingStale(10000000000, 5000000000, 4000))`, "true"},
+		{`String(window.D.publishingStale(10000000000, 11000000000, 4000))`, "false"},
+	}
+	for _, c := range cases {
+		if got := evalStr(t, vm, c.expr); got != c.want {
+			t.Errorf("%s = %q want %q", c.expr, got, c.want)
+		}
+	}
+}

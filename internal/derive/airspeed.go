@@ -281,7 +281,7 @@ func CalcTASKt(iasKt, staticPa, oatC float64) (float64, bool) {
 func findPitot(s live.Snapshot) (dpPa, tempC float64, ok bool) {
 	dev := pod.DefaultDeviceName(wire.SensorAirspeed)
 	sm, have := s.Devices[dev]
-	if !have {
+	if !have || !sampleFresh(s, sm) {
 		return 0, 0, false
 	}
 	dp, ok := sm.Values[pod.ChAirspeedDP]
