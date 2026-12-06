@@ -61,14 +61,14 @@ func TestBoxcarRatio(t *testing.T) {
 	}
 }
 
-func TestUseBufferedCaptureBMP58xDefaultsOff(t *testing.T) {
+func TestUseBufferedCaptureBMP58xDefaultsOn(t *testing.T) {
 	r := &fakeReader{name: "bmp580"}
-	if useBufferedCapture(r, config.Device{Enabled: true, SampleHz: 10}, 3) {
-		t.Fatal("bmp580 should default to polled")
+	if !useBufferedCapture(r, config.Device{Enabled: true, SampleHz: 10}, 3) {
+		t.Fatal("bmp580 should default to the buffer; the sysfs probe is the guard")
 	}
 	trueVal := true
 	if !useBufferedCapture(r, config.Device{UseBuffer: &trueVal}, 3) {
-		t.Fatal("explicit use_buffer true should opt in")
+		t.Fatal("explicit use_buffer true")
 	}
 	falseVal := false
 	if useBufferedCapture(r, config.Device{UseBuffer: &falseVal}, 3) {

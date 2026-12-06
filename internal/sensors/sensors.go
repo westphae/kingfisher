@@ -223,11 +223,19 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 		go func(r Reader, name string) {
 			defer wg.Done()
 			defer r.Close()
-			if ir, ok := r.(*iioReader); ok && useBufferedCapture(ir, cfg.DeviceOrDefault(r.Name(), 10), len(ir.bufferChannels())) {
+			dev := cfg.DeviceOrDefault(r.Name(), 10)
+			ir, isIIO := r.(*iioReader)
+			if isIIO && useBufferedCapture(ir, dev, len(ir.bufferChannels())) {
+				// A swapped BMP58x buffer looks like plausible altitude
+				// data, so do not publish it. Sysfs stays correct either way.
+				if config.IsBMP58x(ir.Name()) && !bmp58xBufferTrusted(ir, name, dev.SampleHz) {
+					runOne(ctx, r, name, holder, hub, buf, st, reg)
+					return
+				}
 				runBuffered(ctx, ir, name, holder, hub, buf, st, reg)
-			} else {
-				runOne(ctx, r, name, holder, hub, buf, st, reg)
+				return
 			}
+			runOne(ctx, r, name, holder, hub, buf, st, reg)
 		}(a.r, a.name)
 	}
 	wg.Wait()

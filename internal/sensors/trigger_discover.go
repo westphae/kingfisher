@@ -134,18 +134,12 @@ func syncDeviceSamplingHz(r *iioReader, hz float64) error {
 }
 
 // useBufferedCapture decides whether to use the IIO buffer path.
-// Explicit use_buffer in config always wins. When unset, Bosch BMP58x
-// chips default to polled sysfs reads: linux 6.18's bmp580_trigger_handler
-// pushes temperature then pressure, opposite the advertised scan_index
-// (pressure=0, temp=1), so buffered frames come out with those channels
-// swapped. Polling in_*_input is correct. Set use_buffer true to opt in
-// once the kernel is fixed.
-func useBufferedCapture(r Reader, dev config.Device, scanChannels int) bool {
-	if !dev.WantBuffer(scanChannels) {
-		return false
-	}
-	if dev.UseBuffer == nil && config.IsBMP58x(r.Name()) {
-		return false
-	}
-	return true
+// Explicit use_buffer in config always wins; omitted means yes when the
+// device has scan elements. BMP58x is not special here. linux 6.18's
+// bmp580_trigger_handler pushes temperature then pressure, opposite
+// scan_index, and a later Raspberry Pi kernel package can put that
+// module back. bmp58xBufferTrusted compares one buffered sample with
+// sysfs and the caller falls back to polling when they disagree.
+func useBufferedCapture(_ Reader, dev config.Device, scanChannels int) bool {
+	return dev.WantBuffer(scanChannels)
 }
