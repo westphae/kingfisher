@@ -19,6 +19,8 @@ const (
 	drawHz      = 1
 	openRetry   = 30 * time.Second
 	shiftPeriod = 10 * time.Minute
+	// How long each fail / missing-sensor name stays on the large banner.
+	alertPeriod = 2 * time.Second
 )
 
 // Sources are the live inputs the monitor reads each tick.
@@ -42,6 +44,7 @@ type Monitor struct {
 	cycleIdx   int
 	alertIdx   int
 	cycleAt    time.Time
+	alertAt    time.Time
 	invert     bool
 	contrast   byte
 	loggedOff  bool
@@ -166,6 +169,7 @@ func (m *Monitor) onButton(now time.Time) {
 		m.cycleIdx++
 		m.alertIdx++
 		m.cycleAt = now
+		m.alertAt = now
 		m.redraw(now)
 	case pressLong:
 		m.toggleInvert()
@@ -185,6 +189,23 @@ func (m *Monitor) toggleInvert() {
 	}
 }
 
+// advanceAlert steps the large banner through every fail and every missing
+// sensor. A single line stays put so ALL OK / one MISS does not flicker.
+func (m *Monitor) advanceAlert(now time.Time, n int) {
+	if n <= 1 {
+		m.alertAt = now
+		return
+	}
+	if m.alertAt.IsZero() {
+		m.alertAt = now
+		return
+	}
+	if now.Sub(m.alertAt) >= alertPeriod {
+		m.alertIdx++
+		m.alertAt = now
+	}
+}
+
 func (m *Monitor) advanceCycle(now time.Time) {
 	oc := m.src.Holder.Get().OLED
 	if len(oc.Cycle) == 0 {
@@ -201,6 +222,7 @@ func (m *Monitor) redraw(now time.Time) {
 		return
 	}
 	rep := m.evaluate(now)
+	m.advanceAlert(now, health.AlertCount(rep))
 	cfg := m.src.Holder.Get()
 	cycle := pickCycle(m.src.Hub.SnapshotNow(), cfg.OLED.Cycle, m.cycleIdx)
 	shift := 0

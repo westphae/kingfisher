@@ -21,7 +21,6 @@ type View struct {
 	ClockHHMM string
 	Tail      string // aircraft id, truncated
 	Shift     int
-	ExtraMiss int
 }
 
 // Render paints the home layout onto a new Frame.
@@ -31,10 +30,7 @@ func Render(v View) Frame {
 	drawEnergy(&f, v.Health.Energy)
 	text, fail := health.AlertLine(v.Health, v.AlertIdx)
 	drawAlert(&f, text, fail)
-	if v.ExtraMiss == 0 {
-		v.ExtraMiss = health.ExtraMissing(v.Health)
-	}
-	drawCycle(&f, v.CycleText, v.ExtraMiss)
+	drawCycle(&f, v.CycleText)
 	drawFooter(&f, v.ClockHHMM, v.Tail)
 	if v.Shift != 0 {
 		f.Shift(v.Shift)
@@ -105,10 +101,7 @@ func drawAlert(f *Frame, text string, fail bool) {
 	f.Text12x16(x, 24, text)
 }
 
-func drawCycle(f *Frame, text string, extraMiss int) {
-	if extraMiss > 0 {
-		text = strings.TrimSpace(text + " +" + itoa(extraMiss))
-	}
+func drawCycle(f *Frame, text string) {
 	if text == "" {
 		return
 	}
@@ -129,10 +122,6 @@ func drawFooter(f *Frame, hhmm, tail string) {
 	}
 	x := width - len(tail)*6
 	f.Text6x8(x, 56, tail)
-}
-
-func itoa(n int) string {
-	return fmt.Sprintf("%d", n)
 }
 
 func ClockHHMM(now time.Time) string {

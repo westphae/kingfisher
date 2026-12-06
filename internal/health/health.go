@@ -508,9 +508,10 @@ func trim1(h float64) string {
 	return strconv.Itoa(tenth/10) + "." + strconv.Itoa(tenth%10)
 }
 
-// AlertLine is the 12×16 OLED message: ALL OK, a fail/warn detail, or MISS name.
-func AlertLine(r Report, alertIdx int) (text string, fail bool) {
-	fails := make([]Check, 0, len(r.Checks)+1)
+// alertList is the large-banner rotation: each fail, then each missing
+// sensor as its own MISS line, or the warns when nothing has failed.
+func alertList(r Report) []Check {
+	fails := make([]Check, 0, len(r.Checks)+len(r.Missing))
 	warns := make([]Check, 0, len(r.Checks))
 	for _, c := range r.Checks {
 		switch c.Level {
@@ -520,15 +521,26 @@ func AlertLine(r Report, alertIdx int) (text string, fail bool) {
 			warns = append(warns, c)
 		}
 	}
-	if len(r.Missing) > 0 {
-		fails = append(fails, Check{ID: "miss", Label: "MISS", Detail: r.Missing[0]})
+	for _, name := range r.Missing {
+		fails = append(fails, Check{ID: "miss", Label: "MISS", Level: LevelFail, Detail: name})
 	}
-	if len(fails) == 0 && len(warns) == 0 {
-		return "ALL OK", false
+	if len(fails) > 0 {
+		return fails
 	}
-	list := fails
+	return warns
+}
+
+// AlertCount is how many distinct lines the OLED banner rotates through.
+func AlertCount(r Report) int {
+	return len(alertList(r))
+}
+
+// AlertLine is the 12×16 OLED message: ALL OK, a fail/warn detail, or one
+// MISS name. alertIdx walks the full list, including every missing sensor.
+func AlertLine(r Report, alertIdx int) (text string, fail bool) {
+	list := alertList(r)
 	if len(list) == 0 {
-		list = warns
+		return "ALL OK", false
 	}
 	if alertIdx < 0 {
 		alertIdx = 0
@@ -542,12 +554,4 @@ func AlertLine(r Report, alertIdx int) (text string, fail bool) {
 		text = text[:10]
 	}
 	return text, c.Level == LevelFail || c.ID == "miss"
-}
-
-// ExtraMissing is how many names beyond the first to show as "+N".
-func ExtraMissing(r Report) int {
-	if len(r.Missing) <= 1 {
-		return 0
-	}
-	return len(r.Missing) - 1
 }

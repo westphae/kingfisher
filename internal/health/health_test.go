@@ -207,6 +207,29 @@ func TestMissing_enabledIIO_andDerivedOnlyIfInputsFresh(t *testing.T) {
 	}
 }
 
+func TestAlertLine_scrollsEachMissing(t *testing.T) {
+	r := Report{Missing: []string{"bmp581", "ms4525"}}
+	a, failA := AlertLine(r, 0)
+	b, failB := AlertLine(r, 1)
+	if !failA || !failB {
+		t.Fatalf("fail flags a=%v b=%v", failA, failB)
+	}
+	// 12×16 glyphs fit 10 characters, so "MISS BMP581" clips to "MISS BMP58".
+	// The two indices must still name different sensors.
+	if !strings.HasPrefix(a, "MISS BMP58") || !strings.HasPrefix(b, "MISS MS452") {
+		t.Fatalf("banner a=%q b=%q", a, b)
+	}
+	if a == b {
+		t.Fatalf("both indices showed %q", a)
+	}
+	if AlertCount(r) != 2 {
+		t.Fatalf("count %d", AlertCount(r))
+	}
+	if len(a) > 10 || len(b) > 10 {
+		t.Fatalf("banner wider than the panel: %q %q", a, b)
+	}
+}
+
 func TestAlertLine_allOK_andMiss(t *testing.T) {
 	now := time.Now()
 	r := Evaluate(GatherIn{
