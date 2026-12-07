@@ -192,7 +192,7 @@ func (m *Monitor) toggleInvert() {
 }
 
 // advanceAlert steps the large banner through every fail and every missing
-// sensor. A single line stays put so ALL OK / one MISS does not flicker.
+// sensor. A single line stays put so ALL OK / one NO line does not flicker.
 func (m *Monitor) advanceAlert(now time.Time, n int) {
 	if n <= 1 {
 		m.alertAt = now
