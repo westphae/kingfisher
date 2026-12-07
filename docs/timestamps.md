@@ -36,14 +36,8 @@ in `internal/sensors/buffer.go`):
    closest thing to true sample time for IMU, baro, etc. on the Pi.
 2. Otherwise kingfisher falls back to the buffer's raw `timestamp_ns` channel (if
    any), or finally `time.Now()` when the frame is read.
-3. If that timestamp is ahead of the Pi wall clock by more than 50 ms,
-   kingfisher subtracts the lead (`realtimeAnchor` in
-   `internal/sensors/realtime_anchor.go`). The ICM-45686 hwfifo driver can
-   walk its software timestamp anchor into the future after a FIFO-full
-   drain, and that anchor survives a buffer restart and a process restart.
-   Spacing is kept when reads keep up with the sensor. A stored timestamp is
-   not left more than 50 ms ahead of the read, and it is not moved backward.
-   A kernel timestamp that is itself plausible clears the correction.
+
+Kingfisher stores that driver timestamp as `ts_ns`.
 
 When `sampling_frequency` is above the stored `sample_hz`, frames are
 boxcar-averaged and **`ts_ns` is the midpoint** of the first and last kernel
@@ -57,8 +51,7 @@ Typical residual error vs the chip's physical sample instant:
   200 Hz chip stored at 25 Hz) — the midpoint removes the previous end-of-window bias.
 - Any host clock slewing from chrony (usually negligible with PPS).
 
-Implementation: `internal/sensors/buffer.go::sampleTimeNs` and
-`noteTimestampLead`.
+Implementation: `internal/sensors/buffer.go::sampleTimeNs`.
 
 ## Cabin IIO (polled / legacy)
 
