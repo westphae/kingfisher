@@ -272,12 +272,10 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 	recs := make([]iio.Record, readBatch)
 
 	var (
-		recov       bufferRecovery
-		boxSum      map[string]float64
-		boxCount    int
-		boxStartNs  int64
-		anchor      realtimeAnchor
-		anchorNoted bool
+		recov      bufferRecovery
+		boxSum     map[string]float64
+		boxCount   int
+		boxStartNs int64
 	)
 
 	resetBoxcar := func() {
@@ -522,8 +520,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			if len(values) == 0 {
 				continue
 			}
-			kernelTs := sampleTimeNs(recs[i], clock)
-			ts := noteTimestampLead(name, &anchor, &anchorNoted, kernelTs, time.Now().UnixNano())
+			ts := sampleTimeNs(recs[i], clock)
 			if avgN <= 1 {
 				sm := live.Sample{Device: name, Location: location.Hub, TsNs: ts, Values: values}
 				hub.Publish(sm)
@@ -585,8 +582,7 @@ func boxcarMidNs(start, end int64) int64 {
 // buffer on CLOCK_REALTIME. That is the preferred path once the Pi wall clock
 // is GNSS-disciplined. If the driver exposes only a raw timestamp counter, or
 // no timestamp at all, we fall back to that value or finally to time.Now().
-// The capture loop passes the result through noteTimestampLead, which drops
-// a lead when the kernel anchor has walked ahead of the wall clock.
+// The capture loop stores this value as ts_ns.
 func sampleTimeNs(rec iio.Record, clock string) int64 {
 	if clock == "realtime" && !rec.Time.IsZero() {
 		return rec.Time.UnixNano()
