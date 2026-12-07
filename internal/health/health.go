@@ -365,8 +365,9 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 		if disabled[name] || name == "" || name == pod.DeviceName {
 			continue
 		}
-		if cfg.DeviceOrDefault(name, 10).Enabled {
-			expect[name] = true
+		d := cfg.DeviceOrDefault(name, 10)
+		if d.Enabled {
+			expect[d.StreamName(name)] = true
 		}
 	}
 	delete(expect, pod.DeviceName)
@@ -381,8 +382,15 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 		expect["ups"] = true
 	}
 
-	podLinkOK := in.Pod.Enabled && (in.Pod.Connected || in.Pod.BurstQuiet) && !in.Pod.ProtectSleep && !in.Pod.BurstLost
-	if podLinkOK {
+	// Wing chips live under the pod link. They may also appear in
+	// config.Devices (attrs / rates), but they are not cabin IIO — only
+	// require them while the pod is actually reachable.
+	for name := range expect {
+		if isWingPodDevice(name) {
+			delete(expect, name)
+		}
+	}
+	if podLinkReachable(in.Pod) {
 		for _, name := range in.PodDevices {
 			if name != "" {
 				expect[name] = true
@@ -431,6 +439,30 @@ func looksLikeIMU(sm live.Sample) bool {
 	return false
 }
 
+// podLinkReachable is true when wing sensors should be producing samples.
+func podLinkReachable(p pod.LinkStats) bool {
+	return p.Enabled && (p.Connected || p.BurstQuiet) && !p.ProtectSleep && !p.BurstLost
+}
+
+// isWingPodDevice reports unsuffixed wing-chip names (bmp581, mmc5983, …).
+// Cabin streams use a location suffix (bmp581@hub) and are not wing-owned.
+func isWingPodDevice(name string) bool {
+	if name == "" || strings.Contains(name, "@") {
+		return false
+	}
+	lower := strings.ToLower(name)
+	for _, n := range pod.DefaultPodDeviceNames() {
+		if lower == n {
+			return true
+		}
+	}
+	return false
+}
+
+func missCheck(detail string) Check {
+	return Check{ID: "miss", Label: "NO", Level: LevelFail, Detail: detail}
+}
+
 func worst(checks []Check, missing []string) *Check {
 	for i := range checks {
 		if checks[i].Level == LevelFail {
@@ -439,7 +471,7 @@ func worst(checks []Check, missing []string) *Check {
 		}
 	}
 	if len(missing) > 0 {
-		c := Check{ID: "miss", Label: "MISS", Level: LevelFail, Detail: missing[0]}
+		c := missCheck(missing[0])
 		return &c
 	}
 	for i := range checks {
@@ -509,20 +541,33 @@ func trim1(h float64) string {
 }
 
 // alertList is the large-banner rotation: each fail, then each missing
-// sensor as its own MISS line, or the warns when nothing has failed.
+// sensor as its own NO line, or the warns when nothing has failed.
+//
+// Tree: a failed POD check collapses to a single "NO POD" and suppresses
+// per-sensor wing misses (protect / lost / silent already means the whole
+// pod is gone — listing bmp581, mmc5983, … is noise).
 func alertList(r Report) []Check {
 	fails := make([]Check, 0, len(r.Checks)+len(r.Missing))
 	warns := make([]Check, 0, len(r.Checks))
+	podFail := false
 	for _, c := range r.Checks {
 		switch c.Level {
 		case LevelFail:
+			if c.ID == "pod" {
+				podFail = true
+				fails = append(fails, missCheck("pod"))
+				continue
+			}
 			fails = append(fails, c)
 		case LevelWarn:
 			warns = append(warns, c)
 		}
 	}
 	for _, name := range r.Missing {
-		fails = append(fails, Check{ID: "miss", Label: "MISS", Level: LevelFail, Detail: name})
+		if podFail && isWingPodDevice(name) {
+			continue
+		}
+		fails = append(fails, missCheck(name))
 	}
 	if len(fails) > 0 {
 		return fails
@@ -536,7 +581,8 @@ func AlertCount(r Report) int {
 }
 
 // AlertLine is the 12×16 OLED message: ALL OK, a fail/warn detail, or one
-// MISS name. alertIdx walks the full list, including every missing sensor.
+// NO <device> name. alertIdx walks the full list, including every missing sensor.
+// "NO " leaves 7 characters for the device (vs 5 for the old "MISS " prefix).
 func AlertLine(r Report, alertIdx int) (text string, fail bool) {
 	list := alertList(r)
 	if len(list) == 0 {
@@ -548,7 +594,7 @@ func AlertLine(r Report, alertIdx int) (text string, fail bool) {
 	c := list[alertIdx%len(list)]
 	text = strings.ToUpper(c.Label + " " + c.Detail)
 	if c.ID == "miss" {
-		text = "MISS " + strings.ToUpper(c.Detail)
+		text = "NO " + strings.ToUpper(c.Detail)
 	}
 	if len(text) > 10 {
 		text = text[:10]

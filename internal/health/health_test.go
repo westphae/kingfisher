@@ -214,19 +214,106 @@ func TestAlertLine_scrollsEachMissing(t *testing.T) {
 	if !failA || !failB {
 		t.Fatalf("fail flags a=%v b=%v", failA, failB)
 	}
-	// 12×16 glyphs fit 10 characters, so "MISS BMP581" clips to "MISS BMP58".
-	// The two indices must still name different sensors.
-	if !strings.HasPrefix(a, "MISS BMP58") || !strings.HasPrefix(b, "MISS MS452") {
+	// 12×16 glyphs fit 10 characters; "NO " leaves 7 for the name so
+	// MMC5983 / BMP581 / MS4525 fit without the old MISS clip.
+	if a != "NO BMP581" || b != "NO MS4525" {
 		t.Fatalf("banner a=%q b=%q", a, b)
-	}
-	if a == b {
-		t.Fatalf("both indices showed %q", a)
 	}
 	if AlertCount(r) != 2 {
 		t.Fatalf("count %d", AlertCount(r))
 	}
 	if len(a) > 10 || len(b) > 10 {
 		t.Fatalf("banner wider than the panel: %q %q", a, b)
+	}
+}
+
+func TestAlertLine_podFailCollapsesToNoPod(t *testing.T) {
+	r := Report{
+		Checks: []Check{
+			{ID: "pod", Label: "POD", Level: LevelFail, Detail: "protect"},
+			{ID: "gps", Label: "GPS", Level: LevelOK, Detail: "3D"},
+		},
+		Missing: []string{"bmp581", "mmc5983", "ms4525", "bq27441", "icm45686-accel"},
+	}
+	if AlertCount(r) != 2 {
+		t.Fatalf("want NO POD + cabin miss, got %d: %#v", AlertCount(r), alertList(r))
+	}
+	a, failA := AlertLine(r, 0)
+	b, failB := AlertLine(r, 1)
+	if !failA || !failB {
+		t.Fatalf("fail flags a=%v b=%v", failA, failB)
+	}
+	if a != "NO POD" {
+		t.Fatalf("pod banner=%q", a)
+	}
+	if b != "NO ICM4568" { // 10-char panel truncates "NO ICM45686-…"
+		t.Fatalf("cabin miss banner=%q", b)
+	}
+}
+
+func TestMissing_wingChipsOnlyWhilePodReachable(t *testing.T) {
+	now := time.Now()
+	cfg := config.Defaults()
+	cfg.Devices = map[string]config.Device{
+		"bmp581":  {Enabled: true, SampleHz: 20},
+		"mmc5983": {Enabled: true, SampleHz: 20},
+		"bmp580":  {Enabled: true, SampleHz: 20},
+	}
+	podDevs := []string{"bmp581", "mmc5983", "ms4525", "bq27441"}
+
+	// Protect / powered down: config still lists wing chips, but they must
+	// not appear as individual misses — the POD check covers the tree.
+	r := Evaluate(GatherIn{
+		Now: now, Cfg: cfg, PodDevices: podDevs,
+		Pod:    pod.LinkStats{Enabled: true, ProtectSleep: true, PowerMode: "protect"},
+		Clock:  clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
+		GPSFix: gps.Fix{HasFix: true, Mode: 3}, GPSClock: gps.ClockStatus{HasFix: true, Fresh: true},
+		Hub: live.Snapshot{ServerTsNs: now.UnixNano(), Devices: map[string]live.Sample{
+			"system": {Device: "system", TsNs: now.UnixNano(), Values: map[string]float64{"supply_v": 5}},
+		}},
+		IIONames: []string{"bmp580"},
+	})
+	hasMiss := func(name string) bool {
+		for _, m := range r.Missing {
+			if m == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, wing := range podDevs {
+		if hasMiss(wing) {
+			t.Fatalf("wing %s should not be missing while pod is down: %v", wing, r.Missing)
+		}
+	}
+	// Cabin baro is expected via IIO bmp580 → bmp581@hub and is absent here.
+	if !hasMiss("bmp581@hub") {
+		t.Fatalf("want cabin baro missing, got %v", r.Missing)
+	}
+	text, _ := AlertLine(r, 0)
+	if text != "NO POD" {
+		t.Fatalf("banner=%q want NO POD first (missing=%v)", text, r.Missing)
+	}
+
+	// Link up but sensors silent: each wing chip is its own NO line.
+	r = Evaluate(GatherIn{
+		Now: now, Cfg: cfg, PodDevices: podDevs,
+		Pod:    pod.LinkStats{Enabled: true, Connected: true},
+		Clock:  clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
+		GPSFix: gps.Fix{HasFix: true, Mode: 3}, GPSClock: gps.ClockStatus{HasFix: true, Fresh: true},
+		Hub: live.Snapshot{ServerTsNs: now.UnixNano(), Devices: map[string]live.Sample{
+			"system":     {Device: "system", TsNs: now.UnixNano(), Values: map[string]float64{"supply_v": 5}},
+			"bmp581@hub": {Device: "bmp581@hub", TsNs: now.UnixNano(), Values: map[string]float64{"static_pressure_pa": 1}},
+		}},
+		IIONames: []string{"bmp580"},
+	})
+	for _, wing := range []string{"bmp581", "mmc5983", "ms4525", "bq27441"} {
+		if !hasMiss(wing) {
+			t.Fatalf("want missing %s while pod up, got %v", wing, r.Missing)
+		}
+	}
+	if hasMiss("bmp581@hub") {
+		t.Fatalf("hub baro should be fresh: %v", r.Missing)
 	}
 }
 
