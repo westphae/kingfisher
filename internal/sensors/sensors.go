@@ -1,7 +1,8 @@
 // Package sensors discovers IIO devices and runs one reader goroutine per
 // device. Buffered capture (kernel FIFO + hrtimer) is the default when
 // scan_elements exist; otherwise each channel is polled on a ticker at
-// sample_hz. Samples go to the live hub and store buffer.
+// sample_hz. A device that stops answering backs off to a slow poll until
+// a read succeeds. Samples go to the live hub and store buffer.
 package sensors
 
 import (
@@ -369,6 +370,17 @@ func logAttrDiff(r Reader, st *store.Store, reg *Registry, name string, prev []s
 	return curr
 }
 
+// pollFailBackoffTicks is how many consecutive ticks with every channel
+// failing put a polled device onto the slow period. At the cabin BMP581's
+// 10 Hz that is about two seconds — long enough to ignore a blip, short
+// enough to stop a dead bus from forcing a conversion on every channel.
+const pollFailBackoffTicks = 20
+
+// pollBackoffInterval is the read period after a device stops answering.
+// One read per five seconds is enough to notice the chip coming back
+// without rewriting the kernel log on every sample.
+const pollBackoffInterval = 5 * time.Second
+
 func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, hub *live.Hub, buf *store.Buffer, st *store.Store, reg *Registry) {
 	reload := holder.Subscribe()
 	cfg := holder.Get()
@@ -376,13 +388,20 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 	channels := r.Channels()
 	colMap := buildColumnMap(channels, dev.Channels)
 
-	interval := tickInterval(dev.SampleHz)
-	t := time.NewTicker(interval)
+	nominal := tickInterval(dev.SampleHz)
+	t := time.NewTicker(nominal)
 	defer t.Stop()
 	if !dev.Enabled {
 		t.Stop() // start idle when disabled; reload resumes via t.Reset
 	}
 	prevAttrs := SnapshotAttrs(r)
+	// part is the chip, not the stream id: bmp580 publishes as bmp581@hub,
+	// and icm45686-accel / icm45686-gyro are one part. Same backoff for both.
+	part := sensorPartName(r.Name(), name)
+	var (
+		failTicks int
+		backedOff bool
+	)
 
 	for {
 		select {
@@ -403,21 +422,28 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 			if !dev.Enabled {
 				log.Printf("sensors: %s enabled by config reload — resuming", name)
 				// The pause branch advanced dev.SampleHz without touching
-				// interval, so recompute from the live rate — otherwise a
+				// nominal, so recompute from the live rate — otherwise a
 				// disable-with-rate-change followed by re-enable resumes at the
 				// stale rate (the guard below sees newDev.SampleHz == dev.SampleHz
 				// and skips). Drain any tick buffered before the pause Stop so the
-				// first post-resume sample isn't emitted early.
-				interval = tickInterval(newDev.SampleHz)
+				// first post-resume sample isn't emitted early. A pause is an
+				// explicit resume at sample_hz; a still-dead bus backs off again.
+				nominal = tickInterval(newDev.SampleHz)
+				failTicks = 0
+				backedOff = false
 				select {
 				case <-t.C:
 				default:
 				}
-				t.Reset(interval)
+				t.Reset(nominal)
 			}
 			if newDev.SampleHz != dev.SampleHz && newDev.SampleHz > 0 {
-				interval = tickInterval(newDev.SampleHz)
-				t.Reset(interval)
+				nominal = tickInterval(newDev.SampleHz)
+				// Stay on the slow period across a rate edit. Recovery
+				// picks up the new sample_hz; don't hammer the bus now.
+				if !backedOff {
+					t.Reset(nominal)
+				}
 				log.Printf("sensors: %s rate -> %g Hz", name, newDev.SampleHz)
 			}
 			if err := applyConfiguredAttrs(name, r, newDev); err != nil {
@@ -431,18 +457,39 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 				continue
 			}
 			values := make(map[string]float64, len(channels))
+			failed := 0
 			for _, ch := range channels {
 				v, err := r.ReadFloat(ch)
 				if err != nil {
+					failed++
 					continue
 				}
 				v = units.NormalizeIIO(ch, v)
 				col := publishedColumn(r.Name(), ch, colMap[ch])
 				values[col] = v
 			}
+			// Every channel is still read. Back off only when the whole
+			// tick failed, so one live channel keeps the device at sample_hz.
+			if len(channels) > 0 && failed == len(channels) {
+				if !backedOff {
+					failTicks++
+					if failTicks >= pollFailBackoffTicks {
+						backedOff = true
+						log.Printf("sensors: %s: no response for %d reads — backing off to 1 read / 5 s", part, failTicks)
+						resetTicker(t, pollBackoffInterval)
+					}
+				}
+				continue
+			}
 			if len(values) == 0 {
 				continue
 			}
+			if backedOff {
+				log.Printf("sensors: %s: response resumed — returning to %g Hz", part, sampleHzOrDefault(dev.SampleHz))
+				resetTicker(t, nominal)
+			}
+			backedOff = false
+			failTicks = 0
 			sm := live.Sample{Device: name, Location: location.Hub, TsNs: time.Now().UnixNano(), Values: values}
 			hub.Publish(sm)
 			if buf != nil {
@@ -453,10 +500,48 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 }
 
 func tickInterval(hz float64) time.Duration {
+	return time.Duration(float64(time.Second) / sampleHzOrDefault(hz))
+}
+
+func sampleHzOrDefault(hz float64) float64 {
 	if hz <= 0 {
-		hz = 10
+		return 10
 	}
-	return time.Duration(float64(time.Second) / hz)
+	return hz
+}
+
+// resetTicker drops a tick already queued from the previous period so the
+// next read waits a full interval. Entering backoff must not take one more
+// immediate poll of a dead bus.
+func resetTicker(t *time.Ticker, d time.Duration) {
+	select {
+	case <-t.C:
+	default:
+	}
+	t.Reset(d)
+}
+
+// sensorPartName is the chip label for dead-bus logs. A cabin BMP58x is
+// kernel "bmp580" and stream "bmp581@hub"; the part is bmp581. The
+// icm45686 accel and gyro IIO devices are one part.
+func sensorPartName(kernelName, streamName string) string {
+	if config.IsBMP58x(kernelName) || config.IsBMP58x(streamName) {
+		return "bmp581"
+	}
+	n := strings.TrimSpace(kernelName)
+	if n == "" {
+		n = streamName
+	}
+	if base, _ := location.Split(n); base != "" {
+		n = base
+	}
+	if strings.HasPrefix(strings.ToLower(n), "icm45686") {
+		return "icm45686"
+	}
+	if n == "" {
+		return "device"
+	}
+	return n
 }
 
 // attrDevice maps a published stream id to the sensor_attrs device name
