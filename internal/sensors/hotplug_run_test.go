@@ -254,7 +254,9 @@ func TestWatcherLostThenReattach(t *testing.T) {
 	cancel()
 	<-wd
 	wg.Wait()
-	if !second.closed.Load() {
+	// (startHotplug's goroutine waits on the generation; here w.run is driven
+	// directly, so give the reader a moment to see the cancelled context.)
+	if !waitFor(time.Second, func() bool { return second.closed.Load() }) {
 		t.Fatal("shutdown left the re-attached reader open")
 	}
 }
