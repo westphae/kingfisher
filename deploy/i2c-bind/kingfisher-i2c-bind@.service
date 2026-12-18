@@ -1,0 +1,22 @@
+# /etc/systemd/system/kingfisher-i2c-bind@.service
+# Instance = I2C client id, e.g. kingfisher-i2c-bind@1-0047.service.
+# Started by kingfisher (user eric) via the polkit rule
+# /etc/polkit-1/rules.d/49-kingfisher-i2c-bind.rules; never enabled.
+[Unit]
+Description=Bind whitelisted I2C sensor %i to its kernel driver (kingfisher hot-plug)
+Documentation=file:///home/eric/go/src/github.com/westphae/kingfisher/deploy/system-rebuild-playbook.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kingfisher-i2c-bind %i
+TimeoutStartSec=10
+# The helper only writes one sysfs file and needs no capabilities and no network.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes

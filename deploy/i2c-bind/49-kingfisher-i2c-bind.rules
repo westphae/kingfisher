@@ -1,0 +1,15 @@
+// /etc/polkit-1/rules.d/49-kingfisher-i2c-bind.rules  (root:polkitd 0640)
+// Lets user eric start (and only start) kingfisher-i2c-bind@<bus>-00<addr>.service
+// without a password. The helper behind that unit validates the instance
+// against /etc/kingfisher/i2c-bind.conf. Nothing else is granted.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "eric") {
+        var unit = action.lookup("unit");
+        var verb = action.lookup("verb");
+        if (verb == "start" && unit &&
+            /^kingfisher-i2c-bind@[0-9]{1,3}-00[0-9a-f]{2}\.service$/.test(unit)) {
+            return polkit.Result.YES;
+        }
+    }
+});
