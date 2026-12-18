@@ -353,10 +353,16 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 	// handleStall advances the stall counter on a buffer read error and
 	// restarts capture after a short run of failures. A failed re-enable
 	// leaves iobuf nil so the loop retries with backoff; it never abandons
-	// the buffered path or blocks other sensors. Returns true only when the
-	// parent context is done.
+	// the buffered path or blocks other sensors. Returns true when the
+	// parent context is done or the IIO device has been removed.
 	handleStall := func(err error) (stop bool) {
 		if ctx.Err() != nil {
+			return true
+		}
+		if r.gone() {
+			// Unbound, not stalled: nothing to re-enable. End the reader so
+			// the hot-plug watcher can open the device again when it returns.
+			log.Printf("sensors: %s: device removed (%v) — releasing it", name, err)
 			return true
 		}
 		if !recov.noteStall() {
@@ -455,6 +461,10 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			}
 			if !dev.Enabled || ctx.Err() != nil {
 				continue
+			}
+			if r.gone() {
+				log.Printf("sensors: %s: device removed — releasing it", name)
+				return
 			}
 			logRecovery(false, "sensors: %s: retrying buffer enable", name)
 			if restartCapture(dev) {
