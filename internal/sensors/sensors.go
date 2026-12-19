@@ -7,12 +7,15 @@ package sensors
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/westphae/go-iio"
@@ -51,6 +54,13 @@ type iioReader struct {
 	d    *iio.Device
 	name string // captured from DeviceInfo at Open time
 	path string // sysfs path, used for writability probes
+
+	// clientDev is the I2C client id ("1-0047") that owns this IIO device,
+	// or "" when it is not an I2C device. ident is the sysfs node as it was
+	// at open time, so gone() can tell a removed device from one that was
+	// removed and re-created under the same iio:deviceN number.
+	clientDev string
+	ident     os.FileInfo
 }
 
 func (r *iioReader) Name() string { return r.name }
@@ -134,14 +144,61 @@ func Open() ([]Reader, error) {
 	out := make([]Reader, 0, len(infos))
 	for _, info := range infos {
 		log.Printf("sensors: opening %s (%s)", info.Name, info.Path)
-		d, err := iio.OpenPath(info.Path)
+		r, err := openIIOReader(info)
 		if err != nil {
 			log.Printf("sensors: open %s (%s): %v", info.Name, info.Path, err)
 			continue
 		}
-		out = append(out, &iioReader{d: d, name: info.Name, path: info.Path})
+		out = append(out, r)
 	}
 	return out, nil
+}
+
+// openIIOReader opens one discovered IIO device. It is the single place that
+// builds an iioReader, shared by startup discovery and hot-plug attach.
+func openIIOReader(info iio.DeviceInfo) (*iioReader, error) {
+	d, err := iio.OpenPath(info.Path)
+	if err != nil {
+		return nil, err
+	}
+	r := &iioReader{d: d, name: info.Name, path: info.Path}
+	r.ident, _ = os.Stat(info.Path)
+	r.clientDev = i2cClientOf(info.Path)
+	return r, nil
+}
+
+// i2cClientOf returns the I2C client id that owns the IIO device at path
+// (".../i2c-1/1-0047/iio:device2" gives "1-0047"), or "" if there is none.
+func i2cClientOf(path string) string {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return ""
+	}
+	if c := filepath.Base(filepath.Dir(real)); validI2CClientID(c) {
+		return c
+	}
+	return ""
+}
+
+// gone reports whether the IIO device this reader opened has been removed
+// from sysfs (its driver unbound or the client deleted). A device that is
+// merely failing reads is not gone. It costs one stat.
+func (r *iioReader) gone() bool {
+	if r.path == "" {
+		return false
+	}
+	fi, err := os.Stat(r.path)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENODEV)
+	}
+	return r.ident != nil && !os.SameFile(r.ident, fi)
+}
+
+// deviceGone reports whether r's backing device was removed. Readers that
+// cannot tell (the pod, test fakes) are never gone.
+func deviceGone(r Reader) bool {
+	g, ok := r.(interface{ gone() bool })
+	return ok && g.gone()
 }
 
 // uniqueName allocates a stable per-process name when multiple kernel
@@ -163,17 +220,146 @@ func (a *nameAllocator) Next(base string) string {
 	return fmt.Sprintf("%s_%d", base, n+1)
 }
 
+// runner holds what every reader goroutine needs, so that readers found at
+// startup and sensors hot-plugged later go through the same code.
+type runner struct {
+	parent context.Context
+	holder *config.Holder
+	hub    *live.Hub
+	buf    *store.Buffer
+	st     *store.Store
+	reg    *Registry
+	wg     *sync.WaitGroup
+
+	mu      sync.Mutex
+	alloc   *nameAllocator
+	streams map[string]string // kernel IIO name -> stream name, stable across re-attach
+	names   []string          // stream names currently published
+}
+
+// streamName returns the published stream id for a kernel IIO device. At
+// startup (first=true) every device gets a fresh name, so two chips that
+// report the same kernel name become x and x_2. On a hot re-attach a device
+// reuses the name it published before, so bmp581@hub stays bmp581@hub.
+func (rn *runner) streamName(cfg *config.Config, kernel string, first bool) string {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	if !first {
+		if n, ok := rn.streams[kernel]; ok {
+			return n
+		}
+	}
+	dev := cfg.DeviceOrDefault(kernel, 10)
+	name := rn.alloc.Next(dev.StreamName(kernel))
+	if _, ok := rn.streams[kernel]; !ok {
+		rn.streams[kernel] = name
+	}
+	return name
+}
+
+// setNames replaces the published-name list and registers it with the config
+// holder so health, /api/devices and the OLED can enumerate the streams.
+func (rn *runner) setNames(names []string) {
+	rn.mu.Lock()
+	rn.names = append([]string(nil), names...)
+	rn.mu.Unlock()
+	rn.holder.SetIIODeviceNames(names)
+}
+
+func (rn *runner) addNames(add []string) {
+	rn.mu.Lock()
+	rn.names = append(rn.names, add...)
+	cur := append([]string(nil), rn.names...)
+	rn.mu.Unlock()
+	rn.holder.SetIIODeviceNames(cur)
+}
+
+func (rn *runner) removeNames(drop []string) {
+	rn.mu.Lock()
+	keep := rn.names[:0:0]
+	for _, n := range rn.names {
+		if !slicesContains(drop, n) {
+			keep = append(keep, n)
+		}
+	}
+	rn.names = keep
+	cur := append([]string(nil), keep...)
+	rn.mu.Unlock()
+	rn.holder.SetIIODeviceNames(cur)
+}
+
+func slicesContains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// launch registers r, applies its configured attributes, snapshots them, and
+// starts its reader goroutine under ctx, counted in wg. onExit, if non-nil,
+// runs when the reader ends while ctx is still live (the device vanished).
+func (rn *runner) launch(ctx context.Context, cfg *config.Config, r Reader, name string, wg *sync.WaitGroup, onExit func()) {
+	if rn.reg != nil {
+		rn.reg.Register(r, name, location.Hub)
+	}
+	if err := applyConfiguredAttrs(r.Name(), r, cfg.DeviceOrDefault(r.Name(), 10)); err != nil {
+		log.Printf("sensors: %s attrs: %v", name, err)
+	}
+	// Snapshot once before any data ticks so the DB has the "as flown"
+	// configuration even if the user never touches the UI.
+	recs := SnapshotAttrs(r)
+	if rn.st != nil {
+		devName, loc := attrDevice(name)
+		if err := rn.st.LogAttrs(devName, loc, recs); err != nil {
+			log.Printf("sensors: %s log attrs: %v", name, err)
+		}
+	}
+	if rn.reg != nil {
+		rn.reg.Update(r.Name(), recs)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer r.Close()
+		dev := cfg.DeviceOrDefault(r.Name(), 10)
+		ir, isIIO := r.(*iioReader)
+		if isIIO && useBufferedCapture(ir, dev, len(ir.bufferChannels())) {
+			// A swapped BMP58x buffer looks like plausible altitude
+			// data, so do not publish it. Sysfs stays correct either way.
+			if config.IsBMP58x(ir.Name()) && !bmp58xBufferTrusted(ir, name, dev.SampleHz) {
+				runOne(ctx, r, name, rn.holder, rn.hub, rn.buf, rn.st, rn.reg)
+			} else {
+				runBuffered(ctx, ir, name, rn.holder, rn.hub, rn.buf, rn.st, rn.reg)
+			}
+		} else {
+			runOne(ctx, r, name, rn.holder, rn.hub, rn.buf, rn.st, rn.reg)
+		}
+		if onExit != nil && ctx.Err() == nil {
+			onExit()
+		}
+	}()
+}
+
 // Run starts a reader goroutine per Reader. Each respects its device's
 // SampleHz from the holder's config and applies any configured channel
 // attribute writes. Cancel ctx to stop all readers; Run blocks until every
 // goroutine exits. The store, if non-nil, receives sensor-attribute
 // snapshots at startup and on config reload. The registry, if non-nil,
 // receives the same snapshots so the web layer can read+write attrs.
+//
+// Whitelisted I2C sensors (BindWhitelistPath) are also kept attached: one
+// that was absent at boot, or disappears later, is re-attached when it comes
+// back. See hotplug.go.
 func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live.Hub, buf *store.Buffer, st *store.Store, reg *Registry) {
 	cleanupKingfisherHRTimers()
-	alloc := newNameAllocator()
-	cfg := holder.Get()
 	var wg sync.WaitGroup
+	rn := &runner{
+		parent: ctx, holder: holder, hub: hub, buf: buf, st: st, reg: reg, wg: &wg,
+		alloc: newNameAllocator(), streams: map[string]string{},
+	}
+	cfg := holder.Get()
 	// One name per discovered reader, decided up front so the names stay
 	// stable across config edits.
 	type runCtx struct {
@@ -182,9 +368,8 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 	}
 	var active []runCtx
 	for _, r := range readers {
-		dev := cfg.DeviceOrDefault(r.Name(), 10)
-		name := alloc.Next(dev.StreamName(r.Name()))
-		if !dev.Enabled {
+		name := rn.streamName(cfg, r.Name(), true)
+		if !cfg.DeviceOrDefault(r.Name(), 10).Enabled {
 			log.Printf("sensors: %s disabled by config (paused until enabled)", name)
 		}
 		if name != r.Name() {
@@ -192,53 +377,37 @@ func Run(ctx context.Context, holder *config.Holder, readers []Reader, hub *live
 		}
 		active = append(active, runCtx{r: r, name: name})
 	}
-	// Register published stream names with the config holder so other
-	// components (health, /api/devices, OLED) can enumerate them without
-	// needing the discovery list.
 	names := make([]string, 0, len(active))
 	for _, a := range active {
 		names = append(names, a.name)
 	}
-	holder.SetIIODeviceNames(names)
+	rn.setNames(names)
+
+	// One watcher per whitelisted I2C sensor. A watcher costs a blocked
+	// goroutine while its sensor is present and a 10 s ticker while missing.
+	watchers := map[string]*hpWatcher{}
+	var order []*hpWatcher
+	for _, s := range discoverHotplugSensors(i2cDevicesRoot, loadBindWhitelist(hotplugWhitelistPath)) {
+		w := newHPWatcher(rn, s)
+		watchers[s.Dev] = w
+		order = append(order, w)
+	}
 
 	for _, a := range active {
-		if reg != nil {
-			reg.Register(a.r, a.name, location.Hub)
-		}
-		if err := applyConfiguredAttrs(a.r.Name(), a.r, cfg.DeviceOrDefault(a.r.Name(), 10)); err != nil {
-			log.Printf("sensors: %s attrs: %v", a.name, err)
-		}
-		// Snapshot once before any data ticks so the DB has the "as flown"
-		// configuration even if the user never touches the UI.
-		recs := SnapshotAttrs(a.r)
-		if st != nil {
-			devName, loc := attrDevice(a.name)
-			if err := st.LogAttrs(devName, loc, recs); err != nil {
-				log.Printf("sensors: %s log attrs: %v", a.name, err)
-			}
-		}
-		if reg != nil {
-			reg.Update(a.r.Name(), recs)
-		}
-		wg.Add(1)
-		go func(r Reader, name string) {
-			defer wg.Done()
-			defer r.Close()
-			dev := cfg.DeviceOrDefault(r.Name(), 10)
-			ir, isIIO := r.(*iioReader)
-			if isIIO && useBufferedCapture(ir, dev, len(ir.bufferChannels())) {
-				// A swapped BMP58x buffer looks like plausible altitude
-				// data, so do not publish it. Sysfs stays correct either way.
-				if config.IsBMP58x(ir.Name()) && !bmp58xBufferTrusted(ir, name, dev.SampleHz) {
-					runOne(ctx, r, name, holder, hub, buf, st, reg)
-					return
+		if ir, ok := a.r.(*iioReader); ok {
+			if w := watchers[ir.clientDev]; w != nil {
+				g := w.gen
+				if g == nil {
+					g = w.newGen(ctx)
 				}
-				runBuffered(ctx, ir, name, holder, hub, buf, st, reg)
-				return
+				g.names = append(g.names, a.name)
+				rn.launch(g.ctx, cfg, a.r, a.name, &g.wg, g.signalLost)
+				continue
 			}
-			runOne(ctx, r, name, holder, hub, buf, st, reg)
-		}(a.r, a.name)
+		}
+		rn.launch(ctx, cfg, a.r, a.name, &wg, nil)
 	}
+	rn.startHotplug(ctx, order)
 	wg.Wait()
 }
 
@@ -479,6 +648,14 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 						resetTicker(t, pollBackoffInterval)
 					}
 				}
+				// All reads failing for a few ticks: check whether the device
+				// was unbound (one stat) so the hot-plug watcher can re-attach.
+				// A present device that is merely failing stays on the backoff
+				// path above.
+				if (backedOff || failTicks >= goneCheckTicks) && deviceGone(r) {
+					log.Printf("sensors: %s: device removed — releasing it", name)
+					return
+				}
 				continue
 			}
 			if len(values) == 0 {
@@ -498,6 +675,10 @@ func runOne(ctx context.Context, r Reader, name string, holder *config.Holder, h
 		}
 	}
 }
+
+// goneCheckTicks is how many consecutive all-failed polled reads precede the
+// device-removed check.
+const goneCheckTicks = 3
 
 func tickInterval(hz float64) time.Duration {
 	return time.Duration(float64(time.Second) / sampleHzOrDefault(hz))

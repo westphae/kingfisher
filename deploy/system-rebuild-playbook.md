@@ -429,6 +429,67 @@ systemctl --user daemon-reload && systemctl --user enable --now kingfisher.servi
 # trusted-device allowlist by hitting :8080 directly.
 ```
 
+## Phase 12a — I2C sensor hot-plug auto-attach (root helper + polkit)
+
+The kernel binds the cabin sensors once, at boot, from the `dtoverlay` lines in
+config.txt (BMP581 `1-0047` → `bmp280` driver, ICM-45686 `1-0068` →
+`inv-icm45600-i2c`). A board that is absent then fails its probe (-121) and is
+never retried. kingfisher (user `eric`) now re-attaches a whitelisted sensor
+that is missing — absent at boot, or unbound later — without a restart and
+without hammering the bus:
+
+- **No cost while everything is present.** No timers, no probes. A sensor whose
+  IIO device is missing gets one 10 s ticker; each tick reads that chip's ID
+  register once (BMP581 reg 0x01 = 0x50, ICM-45686 reg 0x72 = 0xE9) and only
+  while no driver is bound at that address (the I2C_SLAVE claim fails with
+  EBUSY otherwise, so a working sensor can never be touched).
+- When the chip answers, kingfisher starts `kingfisher-i2c-bind@<client>.service`,
+  waits for the IIO device, and opens it in the normal sensor path (same
+  stream, e.g. `bmp581@hub`, same record format).
+- If the chip answers but bind or open fails, the retry period backs off
+  10 s → 20 s → … → 10 min, and the log gets one line per change, not per try.
+- A bound device that vanishes (`unbind`) is noticed by its reader (all reads
+  failing, device node gone, one `stat`), released, and re-attached the same way.
+  A sensor that is present but returning errors is left alone.
+
+**Privilege mechanism: polkit rule + templated systemd oneshot** (chosen over a
+sudoers entry). Kingfisher runs `systemctl start --no-ask-password
+kingfisher-i2c-bind@1-0047.service`; the rule lets `eric` start only units
+named `kingfisher-i2c-bind@<bus>-00<hex>.service`, and the unit runs the root
+helper with `NoNewPrivileges`, an empty capability set, no network, read-only
+filesystem except /sys, and no access to /home. The helper takes the client id
+only; the *driver* comes from the root-owned whitelist, never from the caller,
+so it can bind nothing the file does not list. It never unbinds, and refuses a
+device that already has a driver. A sudoers rule would instead hand `eric` a
+root shell command with caller-controlled arguments (and `eric` already has
+`NOPASSWD: ALL` here, so a narrow rule would add nothing); systemd gives a
+sandboxed, argument-free execution context and a single audited journal unit.
+
+```sh
+cd ~/go/src/github.com/westphae/kingfisher/deploy/i2c-bind
+python3 -m unittest test_kingfisher_i2c_bind            # helper tests
+sudo install -d -m 755 /etc/kingfisher
+sudo install -m 644 -o root -g root i2c-bind.conf /etc/kingfisher/i2c-bind.conf   # the whitelist
+sudo install -m 755 -o root -g root kingfisher-i2c-bind /usr/local/sbin/kingfisher-i2c-bind
+sudo install -m 644 -o root -g root 'kingfisher-i2c-bind@.service' /etc/systemd/system/
+sudo install -m 640 -o root -g polkitd 49-kingfisher-i2c-bind.rules /etc/polkit-1/rules.d/
+sudo systemctl daemon-reload                            # polkitd reloads rules.d on its own
+# smoke test (safe on a working sensor: prints "already bound"):
+systemctl start --no-ask-password kingfisher-i2c-bind@1-0047.service
+journalctl -u kingfisher-i2c-bind@1-0047.service -n 3 --no-pager
+```
+
+Add a line to `i2c-bind.conf` (and a chip to `hotplugChips` in
+`internal/sensors/hotplug.go`) to cover another sensor. The helper and kingfisher
+both ignore the whitelist unless it is root-owned and not group/world-writable.
+Test without touching hardware (the BMP581 must come back in 10–20 s with no
+restart; the IMU keeps publishing):
+
+```sh
+echo 1-0047 | sudo tee /sys/bus/i2c/drivers/bmp280/unbind
+journalctl --user -u kingfisher -f | grep -E 'sensors: (i2c|bmp581)'
+```
+
 ## Phase 12b — flight-analysis viewer (port 8765)
 
 Read-only analysis UI (`analyze_flights.py serve`) as a system unit, like the

@@ -1,0 +1,104 @@
+#!/usr/bin/python3
+"""Bind one whitelisted I2C client device to its kernel driver.
+
+Run as root by kingfisher-i2c-bind@<dev>.service, which kingfisher (user
+eric) may start through the polkit rule 49-kingfisher-i2c-bind.rules.
+
+    kingfisher-i2c-bind 1-0047
+
+The caller supplies only the I2C client id.  The driver name comes from the
+root-owned whitelist /etc/kingfisher/i2c-bind.conf, never from the caller, so
+this can bind nothing that file does not list.  It never unbinds anything and
+never touches a device that already has a driver.
+
+Exit status: 0 bound (or already bound to the whitelisted driver); 2 bad
+argument or not whitelisted; 3 device missing or owned by another driver;
+4 driver not loaded; 5 the kernel refused the bind (probe failed).
+"""
+import os
+import re
+import sys
+
+WHITELIST = "/etc/kingfisher/i2c-bind.conf"
+SYSFS = "/sys"
+
+DEV_RE = re.compile(r"^[0-9]{1,3}-00[0-9a-f]{2}$")
+DRIVER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def valid_device(dev):
+    """True for an I2C client id like 1-0047 (7-bit address, lowercase hex)."""
+    return bool(DEV_RE.fullmatch(dev))
+
+
+def parse_whitelist(text):
+    """Parse 'DEV DRIVER' lines into {dev: driver}; '#' starts a comment.
+
+    Malformed lines are ignored rather than trusted.
+    """
+    out = {}
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].split()
+        if len(line) != 2:
+            continue
+        dev, drv = line
+        if valid_device(dev) and DRIVER_RE.fullmatch(drv):
+            out[dev] = drv
+    return out
+
+
+def load_whitelist(path=WHITELIST):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return {}
+    # A whitelist that anyone but root can write is not a whitelist.
+    if st.st_uid != 0 or st.st_mode & 0o022:
+        return {}
+    with open(path) as f:
+        return parse_whitelist(f.read())
+
+
+def bind(dev, whitelist, sysfs=SYSFS, err=sys.stderr):
+    if not valid_device(dev):
+        print("kingfisher-i2c-bind: bad device id %r" % dev, file=err)
+        return 2
+    drv = whitelist.get(dev)
+    if drv is None:
+        print("kingfisher-i2c-bind: %s is not whitelisted" % dev, file=err)
+        return 2
+    devdir = os.path.join(sysfs, "bus/i2c/devices", dev)
+    if not os.path.isdir(devdir):
+        print("kingfisher-i2c-bind: no I2C client %s" % dev, file=err)
+        return 3
+    link = os.path.join(devdir, "driver")
+    if os.path.islink(link):
+        cur = os.path.basename(os.readlink(link))
+        if cur == drv:
+            print("kingfisher-i2c-bind: %s already bound to %s" % (dev, drv), file=err)
+            return 0
+        print("kingfisher-i2c-bind: %s is bound to %s, refusing" % (dev, cur), file=err)
+        return 3
+    drvdir = os.path.join(sysfs, "bus/i2c/drivers", drv)
+    if not os.path.isdir(drvdir):
+        print("kingfisher-i2c-bind: driver %s is not loaded" % drv, file=err)
+        return 4
+    try:
+        with open(os.path.join(drvdir, "bind"), "w") as f:
+            f.write(dev)
+    except OSError as e:
+        print("kingfisher-i2c-bind: bind %s to %s: %s" % (dev, drv, e), file=err)
+        return 5
+    print("kingfisher-i2c-bind: bound %s to %s" % (dev, drv), file=err)
+    return 0
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: kingfisher-i2c-bind <bus>-<addr>   e.g. 1-0047", file=sys.stderr)
+        return 2
+    return bind(argv[1], load_whitelist())
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
