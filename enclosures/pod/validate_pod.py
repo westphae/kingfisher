@@ -246,6 +246,7 @@ def check_geometry(r: CheckResult) -> None:
     g.check_holddown_footprints(r, pod)
     g.check_backface_clearance(r, pod)
     g.check_cover_clears_components(r, pod)
+    g.check_boss_supported(r, pod)
     g.check_glands_open(r, pod)
     g.check_aero(r, pod)
     g.check_flats(r, pod)

@@ -100,7 +100,7 @@ rejects the job. The `.step` files carry the same print orientation as the
    |---|---|---|---|
       | A | 44 → 74 | MMC5983 (z 8.5) | MS4525 (z 32) |
       | B | 90 → 116 | — | Qwiic Boost (z 20) |
-      | C | 120 → 157 | static bay cup: BMP581 on cup floor, sensor→ports (z 17.8); **Pro Micro on cup back** (z 21.5) | |
+      | C | ~124 → 154 | static bay cup: BMP581 press-fit, sensor→ports (z 17.8); **Pro Micro centered on the cup back, equal overhang fore and aft** | |
       | D | 163 → 196 | Battery Babysitter (z 12) | |
 
    Re-packed for print-4 against measured **envelopes** rather than outlines
@@ -153,16 +153,21 @@ sealing frame, and at a 25.4 mm board it did neither.
 The **Pro Micro** has no OEM mounting holes, so location and clamping are
 separate jobs — three earlier parts failed by asking one to do both.
 
-It drops into a **pocket on the static bay's back face** (x 120…157). The bay
-grew 2 mm at each end to carry it: the board is 33.51 long against a 33.31 cup,
-so it was fractionally *larger than its own mount* and there was nowhere to put
-a wall. End walls take the fore/aft slip, with a 14 mm notch in the aft one so a
-thick USB-C plug passes; side ridges sit only at the fore corners, because the
-long edges carry soldered castellated-pad wires and the fore corners are the
-only clear PCB on the board.
+It drops into a **pocket on the static bay's back face**. The cup itself is a
+light press on the BMP581 (0.4 mm around the PCB), not stretched to the Pro
+Micro: that board is 33.51 mm long and the BMP is 25.31, and sizing the plenum
+to the longer board buried the Qwiic plugs inside the fore and aft walls. The
+Pro Micro is centered on the bay, so the tray overhangs the same amount fore
+and aft. A lip along the bay's upper edge hooks the PCB so the board cannot
+lift off — it has no mounting holes. End walls take the fore/aft slip, with a 14 mm notch
+in the aft one so a thick USB-C plug passes; side ridges sit only at the fore
+corners, because the long edges carry soldered castellated-pad wires and the
+fore corners are the only clear PCB on the board.
 
-`pm_cover.stl` then only has to push down. It is an open frame — a ring standing
-off the board's outline, carrying four ears that bolt to the bay and three
+`pm_cover.stl` only has to push down. Its forward edge is the board's fore
+edge, so it overhangs the bay by the same amount the board does and no further.
+It is an open frame — a ring
+standing off the board's outline, carrying four ears that bolt to the bay and three
 hold-downs: two 2 × 2 nubs flush into the fore corners on bare PCB, and one
 4 × 2 standoff bearing on the **USB-C shell**, because the status LEDs run to
 within 0.5 mm of both aft corners and leave no bare copper there. Nothing sits

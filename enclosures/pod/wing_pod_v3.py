@@ -329,7 +329,10 @@ Y_PCB = Y_LAND - STANDOFF_H
 # hole array.  Heat-set the cup-floor pilots through the open mouth before the
 # bay bolts onto the land — never fish live Qwiic plugs through the glands.
 CUP_WALL = 2.0
-CUP_CLR = 2.0       # plenum clearance around the BMP board
+# Board-to-wall gap.  2.0 left the Qwiic plugs several millimetres inside the
+# cup.  0.40 is a light press on the PCB; the Ø7 posts (holes sit 2.55 mm in
+# from the edge) fuse into the walls and locate the corners.
+CUP_CLR = 0.40
 CUP_TAB = 3.0       # screw tab reach beyond the cup wall
 CUP_FLANGE = 2.5    # flange thickness where it seals to the land
 STATIC_HOLE_D = 1.6
@@ -461,32 +464,54 @@ COL_B_X0 = AFT_BH_X1 + BOOST_CONN_FORE + BOARD_GAP
 BOOST_X0, BOOST_Z0 = COL_B_X0, 20.0
 
 # --- static bay, with the ESP32 stacked on its inboard face ---------------
-# 1.5 mm longer at each end than the plenum needs, to carry the pocket's end
-# walls.  The Pro Micro is 33.51 long against a 33.31 cup: the board was
-# fractionally LARGER than its own mount, which is why there was never anywhere
-# to put a wall, and why every retention scheme so far worked around that
-# instead of fixing it.  There is 2.2 mm free before the Boost's envelope and
-# 2.7 before the Babysitter's, so this costs no other board anything.
-CUP_END = 2.0
-CUP_X0 = 122.0 - CUP_END
-BMP_X0, BMP_Z0 = CUP_X0 + CUP_END + CUP_WALL + CUP_CLR, 17.8
+# The cup's X used to be the Pro Micro's.  That board is 33.51 long and the
+# BMP is 25.31, so stretching the plenum to fit the pocket buried the Qwiic
+# connectors ~6 mm inside the fore/aft walls.  The sealing cup is now the BMP
+# plus a light-press gap and the wall.  The Pro Micro is longer than that
+# cup: its fore edge sits just inside the bay, and the USB-C end overhangs
+# aft, on the back face only.  BMP station stays put so the static ports
+# remain at 59% of length.
+BMP_X0, BMP_Z0 = 126.0, 17.8
+CUP_END = 0.0
 # BAY_* is the PLENUM volume (cup interior); CUP_* is the cup's outer shell.
 BAY_X0, BAY_X1 = BMP_X0 - CUP_CLR, BMP_X0 + BMP581_L + CUP_CLR
 BAY_Z0, BAY_Z1 = BMP_Z0 - CUP_CLR, BMP_Z0 + BMP581_W + CUP_CLR
+CUP_X0 = BAY_X0 - CUP_WALL - CUP_END
 CUP_X1 = BAY_X1 + CUP_WALL + CUP_END
 CUP_Z0, CUP_Z1 = BAY_Z0 - CUP_WALL, BAY_Z1 + CUP_WALL
+# Cover bosses are Ø7 and sit 4 mm outside the Pro Micro. The cup has to
+# contain the whole boss. The BMP plenum (BAY_Z) does not grow; only the
+# top and bottom walls thicken.
+_PM_EAR_DZ = 4.0
+_boss_reach = PM_W / 2 + _PM_EAR_DZ + BOSS_D / 2 + 0.4
+_cup_half_z = 0.5 * (CUP_Z1 - CUP_Z0)
+if _boss_reach > _cup_half_z:
+    _extra_z = _boss_reach - _cup_half_z
+    CUP_Z0 -= _extra_z
+    CUP_Z1 += _extra_z
 # Cup depth follows the flipped BMP stack on the closed face:
 #   wall + standoff + PCB + components + clearance to the sealing land.
 # Component face looks +Y (toward the static ports); PCB back sits on posts
-# rising from the cup floor.  Glands cut at that board plane (S4).
+# rising from the cup floor.
 CUP_Y0 = (Y_LAND - CUP_WALL - STANDOFF_H - BMP581_PCB - BMP581_COMP
           - BMP_CLEAR_LAND)
-# World Y of the BMP component face (sensor / Qwiic toward the ports).
-BMP_Y = CUP_Y0 + CUP_WALL + STANDOFF_H + BMP581_PCB
+# The Qwiic glands stay on the original board plane. The posts are 1 mm
+# shorter than that, so the BMP sits deeper in the cup and the connectors
+# meet the holes — the printed holes were off-center of the plugs.
+BMP_STANDOFF_DROP = 1.0
+BMP_STANDOFF = STANDOFF_H - BMP_STANDOFF_DROP
+BMP_Y = CUP_Y0 + CUP_WALL + BMP_STANDOFF + BMP581_PCB
+BMP_GLAND_Y = BMP_Y + BMP_STANDOFF_DROP
 
 # The ESP32 rides on the cup's outboard-facing back, not on the plate: that is
 # what lets it sit beside the babysitter in the chain without spending 33 mm of
 # its own X.  Back face on the cup, components into the open bowl.
+# Centered on the bay. The board is longer than the cup, so the tray
+# overhangs the same amount fore and aft. Parking the fore edge on the cup
+# face left the aft cover bosses hanging off the back of the bay (I15).
+PM_POCKET_W = 1.5         # end-wall thickness
+PM_POCKET_CLR = 0.25      # per side, board edge to wall
+PM_EAR_DZ = 4.0           # cover bosses, outside the long edges
 PM_X0 = 0.5 * (CUP_X0 + CUP_X1) - PM_L / 2
 PM_Z0 = 0.5 * (CUP_Z0 + CUP_Z1) - PM_W / 2
 # Standing off the cup, not flush on it: the board needs posts to mount to,
@@ -517,9 +542,12 @@ PM_HOLD = [
     (0.0, 17.70 - 2.0, 2.0, 2.0, 0.0),            # fore, upper — bare PCB
     (33.51 - 2.0, 8.85 - 2.0, 2.0, 4.0, 3.50),    # aft — on the USB-C shell
 ]
-PM_POCKET_W = 1.5         # end-wall thickness
-PM_POCKET_CLR = 0.25      # per side, board edge to wall
 PM_POCKET_PROUD = 0.8     # wall height above the board's component face
+# The Pro Micro has no holes. A lip on the bay's upper edge hooks the PCB
+# so the board cannot lift off the ledge. The return only covers the outer
+# 1.2 mm of that edge; the wires still leave in -Y past it (C15).
+PM_LIP_T = 1.5
+PM_LIP_HOOK = 1.2
 PM_POCKET_SIDE = 5.0      # fore-corner side ridge length, along u
 PM_USB_NOTCH = 14.0       # aft-wall opening, wide enough for a thick plug
 PM_FRAME_CLR_X = 2.0      # ring inner edge, fore/aft of the board
@@ -2249,10 +2277,10 @@ def pm_cover_screws() -> list[tuple[float, float]]:
     b = BOARDS["PROMICRO"]
     return [(b["x0"] + dx, b["z0"] + dz)
             for dx in (6.0, b["L"] - 6.0)
-            for dz in (-4.0, b["W"] + 4.0)]
+            for dz in (-PM_EAR_DZ, b["W"] + PM_EAR_DZ)]
 
 
-def build_static_bay_cup() -> cq.Workplane:
+def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
     """S3: the isolated BMP plenum, as a cup that seals to the wall land.
 
     Bench-build order: heat-set BMP inserts in the cup floor through the open
@@ -2319,10 +2347,10 @@ def build_static_bay_cup() -> cq.Workplane:
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
         gw = c["w"] + 1.5
-        # At the flipped BOARD plane: connectors sit on the +Y component face.
-        # Span from just behind the PCB face to just past the component stack.
-        gy0 = board_y(bmp) - 1.0
-        gy1 = board_y(bmp) + bmp["comp"] + 0.5
+        # Frozen at the original board plane (BMP_GLAND_Y). The board sits
+        # BMP_STANDOFF_DROP deeper than this; the holes do not follow it.
+        gy0 = BMP_GLAND_Y - 1.0
+        gy1 = BMP_GLAND_Y + bmp["comp"] + 0.5
         # Spanned from the actual wall bounds, not a hard-coded CUP_WALL+2.0.
         # That depth was sized when the walls were 2.0 thick; growing the cup
         # by CUP_END to carry the pocket made them 3.5 and the cut stopped
@@ -2357,16 +2385,51 @@ def build_static_bay_cup() -> cq.Workplane:
     wy = CUP_Y0 - wall_h
     c = PM_POCKET_CLR
 
-    # End walls take the fore/aft slip, which is the axis that actually moved.
-    assert px0 - c - PM_POCKET_W >= CUP_X0 - 0.01 and \
-           px1 + c + PM_POCKET_W <= CUP_X1 + 0.01, (
-        f"S5 pocket walls x {px0 - c - PM_POCKET_W:.2f}.."
-        f"{px1 + c + PM_POCKET_W:.2f} overhang the cup {CUP_X0:.2f}..{CUP_X1:.2f}"
+    # End walls locate the board. It overhangs the cup equally fore and aft,
+    # so each wall starts outboard of the cup and bridges back onto it.
+    # The bridge stays behind the PCB. A full-height wall across the board
+    # would stand in the cover fingers, which stop at the component face.
+    z_wall0 = pz0 - c - PM_POCKET_W
+    z_wall = (pz1 - pz0) + 2 * (c + PM_POCKET_W)
+    ledge_y0 = CUP_Y0 - PM_STANDOFF          # face the PCB back sits on
+    fore_x0 = px0 - c - PM_POCKET_W
+    fore_loc = px0 - c                       # board butts this face
+    fore_bridge = max(fore_loc, CUP_X0 + 1.0)
+    assert fore_bridge > CUP_X0 + 0.5, (
+        f"S5 fore pocket wall ends at x={fore_bridge:.2f}, short of the bay "
+        f"face {CUP_X0:.2f}"
     )
-    for wx0 in (px0 - c - PM_POCKET_W, px1 + c):
-        body = _union_if_solid(body, _box(wx0, wy, pz0 - c - PM_POCKET_W,
-                                          PM_POCKET_W, wall_h,
-                                          (pz1 - pz0) + 2 * (c + PM_POCKET_W)))
+    body = _union_if_solid(body, _box(fore_x0, wy, z_wall0,
+                                      fore_loc - fore_x0, wall_h, z_wall))
+    body = _union_if_solid(body, _box(fore_x0, ledge_y0, z_wall0,
+                                      fore_bridge - fore_x0, PM_STANDOFF, z_wall))
+    aft_loc = px1 + c
+    aft_x1 = aft_loc + PM_POCKET_W
+    aft_bridge = min(aft_loc, CUP_X1 - 1.0)
+    assert aft_bridge < CUP_X1 - 0.5, (
+        f"S5 aft pocket wall x {aft_bridge:.2f} does not land on the cup "
+        f"(bay ends at {CUP_X1:.2f})"
+    )
+    body = _union_if_solid(body, _box(aft_loc, wy, z_wall0,
+                                      PM_POCKET_W, wall_h, z_wall))
+    body = _union_if_solid(body, _box(aft_bridge, ledge_y0, z_wall0,
+                                      aft_x1 - aft_bridge, PM_STANDOFF, z_wall))
+    y_face = ledge_y0 - pm["pcb"]            # component face
+    lip_z0 = pz1 + c
+    body = _union_if_solid(
+        body, _box(fore_x0, y_face, lip_z0,
+                   aft_x1 - fore_x0, CUP_Y0 - y_face, PM_LIP_T))
+    body = _union_if_solid(
+        body, _box(fore_x0, y_face - PM_LIP_HOOK, pz1 - PM_LIP_HOOK,
+                   aft_x1 - fore_x0, PM_LIP_HOOK,
+                   (lip_z0 + PM_LIP_T) - (pz1 - PM_LIP_HOOK)))
+    # The upper fore hold-down lands on this corner. Notch the hook there so
+    # the cover finger reaches the PCB instead of landing on the lip.
+    _hu, _hv, _hdu, _hdv, _ = PM_HOLD[1]
+    body = body.cut(_box(px0 + _hu - 0.4, y_face - PM_LIP_HOOK - 0.4,
+                         pz0 + _hv - 0.4,
+                         _hdu + 0.8, PM_LIP_HOOK + 0.8, _hdv + 0.8))
+
     # ...but the aft wall must let a USB-C plug through, so notch it wide.
     usb = next(k for k in pm["conns"] if k["name"] == "usb_c")
     nz = pz0 + usb["at"]
@@ -2380,16 +2443,17 @@ def build_static_bay_cup() -> cq.Workplane:
     for rz0 in (pz0 - c - PM_POCKET_W, pz1 + c):
         body = _union_if_solid(body, _box(px0, wy, rz0, PM_POCKET_SIDE,
                                           wall_h, PM_POCKET_W))
-    for bx, bz in pm_cover_screws():
-        # Stops at the ear's INNER face.  Running it to PM_COVER_Y put the
-        # boss and the cover's ear in the same 2 mm of Y at the same x, z and
-        # radius -- 413.6 mm^3 of overlap, so the cover could not seat.  Nothing
-        # caught it because part-vs-part interference was never checked.
-        boss_y0 = CUP_Y0 - PM_BOSS_H
-        boss = _cyl_y(bx, bz, boss_y0, PM_BOSS_H, BOSS_D / 2)
-        body = _union_if_solid(body, boss)
-        body = body.cut(_cyl_y(bx, bz, boss_y0 - 1.0,
-                               INS_DEPTH + 1.0, INS_HOLE_D / 2))
+    if bosses:
+        for bx, bz in pm_cover_screws():
+            # Stops at the ear's INNER face.  Running it to PM_COVER_Y put the
+            # boss and the cover's ear in the same 2 mm of Y at the same x, z and
+            # radius -- 413.6 mm^3 of overlap, so the cover could not seat.  Nothing
+            # caught it because part-vs-part interference was never checked.
+            boss_y0 = CUP_Y0 - PM_BOSS_H
+            boss = _cyl_y(bx, bz, boss_y0, PM_BOSS_H, BOSS_D / 2)
+            body = _union_if_solid(body, boss)
+            body = body.cut(_cyl_y(bx, bz, boss_y0 - 1.0,
+                                   INS_DEPTH + 1.0, INS_HOLE_D / 2))
     return body
 
 
@@ -2420,15 +2484,18 @@ def build_pm_cover() -> cq.Workplane:
 
     # Ring: a U, not a rectangle.  It reaches out in Z to the ears and stops
     # dead at the board's aft edge -- nothing of the cover lies aft of the
-    # board, which is what blocked thick USB-C plugs.  It no longer overhangs
-    # in X either: the ears are at u 6.0 and 27.5, both inside the board's
-    # length, so 6 mm of overhang at each end was never structural.  It only
-    # made the cover 45.5 mm long for a 33.5 mm board, and floppy along it.
+    # board, which is what blocked thick USB-C plugs.
     #
-    # No lips either.  Locating the board is the pocket's job now.
-    ix0 = x0 - PM_FRAME_CLR_X
+    # Forward edge is the board's fore edge. The board overhangs the bay
+    # equally fore and aft, so the cover follows it and does not add a
+    # frame past the board. No lips. Locating the board is the pocket's job.
+    ox0 = x0
+    ix0 = x0 + 2.0                         # aft of the 2 mm fore hold-downs
+    assert ox0 < ix0 < x1, (
+        f"L7 cover fore bar {ox0:.2f}..{ix0:.2f} is not inside the board "
+        f"span ending at {x1:.2f}"
+    )
     iz0, iz1 = z0 - PM_FRAME_CLR_Z, z1 + PM_FRAME_CLR_Z
-    ox0 = ix0 - PM_FRAME_W
     oz0, oz1 = iz0 - PM_FRAME_W, iz1 + PM_FRAME_W
 
     body = _box(ox0, y_frame - t, oz0, x1 - ox0, t, oz1 - oz0)

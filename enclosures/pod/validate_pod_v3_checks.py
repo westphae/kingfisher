@@ -483,8 +483,8 @@ def check_glands_open(r, pod) -> None:
     cup = pod.build_static_bay_cup().val()
     cls = BRepClass3d_SolidClassifier(cup.wrapped)
     bmp = pod.BOARDS["BMP581"]
-    # Mid of the gland Y span used in build_static_bay_cup.
-    y_mid = pod.board_y(bmp) + 0.5 * bmp["comp"]
+    # Glands stay on BMP_GLAND_Y. The board sits deeper than that plane.
+    y_mid = pod.BMP_GLAND_Y + 0.5 * bmp["comp"]
     bad = []
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
@@ -505,6 +505,34 @@ def check_glands_open(r, pod) -> None:
         r.fail("S4 static bay gland blocked: " + "; ".join(bad))
     else:
         r.ok(f"S4 both Qwiic glands open through the bay wall")
+
+
+def check_boss_supported(r, pod) -> None:
+    """I15 — a cover boss must sit on the bay, not hang off it.
+
+    The aft bosses were ordinary unions, so the solid was one valid body and
+    every interference check passed, while part of each boss stuck past the
+    bay's aft face with nothing under it. The disk is tested against the bay
+    built WITHOUT the bosses: the footprint has to already be material.
+    """
+    cup = pod.build_static_bay_cup(bosses=False)
+    r_disk = pod.BOSS_D / 2 - 0.2
+    # Just inside the closed face, where the boss root has to be supported.
+    y0 = pod.CUP_Y0 + 0.15
+    bad = []
+    for bx, bz in pod.pm_cover_screws():
+        disk = pod._cyl_y(bx, bz, y0, 0.6, r_disk)
+        try:
+            v = disk.cut(cup).val().Volume()
+        except Exception:
+            v = 0.0
+        if v > 2.0:
+            bad.append(f"({bx:.1f},{bz:.1f}) {v:.0f} mm^3 off the bay")
+    if bad:
+        r.fail("I15 pm_cover boss hangs off the bay: " + "; ".join(bad))
+    else:
+        n = len(pod.pm_cover_screws())
+        r.ok(f"I15 all {n} pm_cover bosses sit fully on the bay")
 
 
 def check_cover_clears_components(r, pod) -> None:
@@ -694,9 +722,12 @@ def check_insert_access(r, pod, tray) -> None:
             if cup is None:
                 cup = pod.build_static_bay_cup()
             # Open mouth at Y_LAND; pilot face at ins["y"] (PCB back).
+            # Iron diameter, not the full post. The press-fit posts are
+            # fused into the cup wall on purpose, so a boss-diameter
+            # corridor reports that wall as a blockage.
             corridor = pod._cyl_y(ins["x"], ins["z"], ins["y"] + 0.2,
                                   (pod.Y_LAND - 0.5) - (ins["y"] + 0.2),
-                                  pod.BOARD_POST_D / 2)
+                                  pod.INSERT_OD / 2 + 0.4)
             v = cup.val().intersect(corridor.val()).Volume()
             if v > 5.0:
                 blocked.append((ins, v))
