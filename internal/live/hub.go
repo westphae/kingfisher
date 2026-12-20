@@ -8,6 +8,8 @@ package live
 import (
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Sample is one reading from a named source. Values are SI-natural floats
@@ -15,18 +17,22 @@ import (
 // on the shared unix-epoch wall-clock base: buffered IIO prefers kernel
 // realtime capture time, GPS uses disciplined host wall time, pod reconstructs
 // into host wall time, and derived streams use host wall time at compute time.
+// RecvMonoNs is CLOCK_MONOTONIC at Publish; health uses it so a wall-clock
+// step cannot make a live stream look disconnected.
 type Sample struct {
-	Device   string             `json:"device"`
-	Location string             `json:"location,omitempty"`
-	TsNs     int64              `json:"ts_ns"`
-	Values   map[string]float64 `json:"values"`
+	Device     string             `json:"device"`
+	Location   string             `json:"location,omitempty"`
+	TsNs       int64              `json:"ts_ns"`
+	RecvMonoNs int64              `json:"-"`
+	Values     map[string]float64 `json:"values"`
 }
 
 // Snapshot is the latest sample per device, plus a server-side timestamp so
 // the UI can show staleness.
 type Snapshot struct {
-	ServerTsNs int64             `json:"server_ts_ns"`
-	Devices    map[string]Sample `json:"devices"`
+	ServerTsNs   int64             `json:"server_ts_ns"`
+	ServerMonoNs int64             `json:"-"`
+	Devices      map[string]Sample `json:"devices"`
 }
 
 type Hub struct {
@@ -47,9 +53,18 @@ func NewHub() *Hub {
 // Publish stores `s` as the latest sample for its device. It does not block
 // on subscriber channels.
 func (h *Hub) Publish(s Sample) {
+	if s.RecvMonoNs == 0 {
+		s.RecvMonoNs = monotonicNs()
+	}
 	h.mu.Lock()
 	h.latest[s.Device] = s
 	h.mu.Unlock()
+}
+
+func monotonicNs() int64 {
+	var tm unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_MONOTONIC, &tm)
+	return tm.Nano()
 }
 
 // SnapshotNow returns a copy of the latest map for synchronous callers
@@ -57,7 +72,11 @@ func (h *Hub) Publish(s Sample) {
 func (h *Hub) SnapshotNow() Snapshot {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	out := Snapshot{ServerTsNs: time.Now().UnixNano(), Devices: make(map[string]Sample, len(h.latest))}
+	out := Snapshot{
+		ServerTsNs:   time.Now().UnixNano(),
+		ServerMonoNs: monotonicNs(),
+		Devices:      make(map[string]Sample, len(h.latest)),
+	}
 	for k, v := range h.latest {
 		out.Devices[k] = v
 	}
