@@ -70,6 +70,9 @@ func triggerName(uiName string) string {
 }
 
 func (r *iioReader) openIIOBuffer(chans []string, blen int, trigger string) (*iio.Buffer, error) {
+	if usesHWFIFOBuffer(r.Name()) {
+		r.preferMonotonicTimestampClock()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	buf, err := r.d.Buffer(iio.BufferOptions{
@@ -276,6 +279,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 		boxSum     map[string]float64
 		boxCount   int
 		boxStartNs int64
+		stepAlign  clockStepAlign
 	)
 
 	resetBoxcar := func() {
@@ -339,6 +343,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			return false
 		}
 		clock = iobuf.TimestampClock()
+		stepAlign.reset()
 		readBatch = 1
 		recs = make([]iio.Record, readBatch)
 		if n := drainIIOBuffer(ctx, iobuf, drainMaxFrames); n > 0 {
@@ -530,7 +535,7 @@ func runBuffered(ctx context.Context, r *iioReader, name string, holder *config.
 			if len(values) == 0 {
 				continue
 			}
-			ts := sampleTimeNs(recs[i], clock)
+			ts := publishedTimestampNs(recs[i], clock, hwFIFO, &stepAlign)
 			if avgN <= 1 {
 				sm := live.Sample{Device: name, Location: location.Hub, TsNs: ts, Values: values}
 				hub.Publish(sm)
@@ -589,10 +594,11 @@ func boxcarMidNs(start, end int64) int64 {
 }
 
 // sampleTimeNs preserves kernel capture time when the driver timestamps the
-// buffer on CLOCK_REALTIME. That is the preferred path once the Pi wall clock
-// is GNSS-disciplined. If the driver exposes only a raw timestamp counter, or
-// no timestamp at all, we fall back to that value or finally to time.Now().
-// The capture loop stores this value as ts_ns.
+// buffer on CLOCK_REALTIME. That is the preferred path for hrtimer devices
+// once the Pi wall clock is GNSS-disciplined. Monotonic and boottime clocks
+// expose the raw counter as timestamp_ns; publishedTimestampNs maps those
+// onto CLOCK_REALTIME. If the driver exposes only a raw timestamp counter,
+// or no timestamp at all, we fall back to that value or finally to time.Now().
 func sampleTimeNs(rec iio.Record, clock string) int64 {
 	if clock == "realtime" && !rec.Time.IsZero() {
 		return rec.Time.UnixNano()
