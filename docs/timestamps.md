@@ -16,7 +16,7 @@ fusion — especially GPS.
 
 | Table / source | What `ts_ns` represents | vs actual measurement | Notes |
 |----------------|-------------------------|------------------------|-------|
-| Buffered IIO (cabin) | Kernel buffer capture time | Best case: sample time on Pi clock; small FIFO/read delay | Preferred path when `current_timestamp_clock == realtime` |
+| Buffered IIO (cabin) | Kernel capture time mapped onto `CLOCK_REALTIME` | Best case: sample time on Pi clock; small FIFO/read delay | Buffers run on `current_timestamp_clock == monotonic`; `ts_ns` is `mono + (realtime − monotonic)` |
 | Polled IIO (`use_buffer: false`) | `time.Now()` when sysfs read finishes | Earlier by up to one poll period + bus latency | Legacy / fallback |
 | **`gps`** | Pi wall clock when gpsd TPV is **received** | Fix computed ~600–700 ms earlier (see below) | Fix epoch stored separately as **`fix_time_unix_s`** |
 | Pod sensors (`bmp581`, `mmc5983`, `ms4525`, …) | Sample time reconstructed on Pi clock | Pod `uptime − age_us`, mapped via EMA sync | UDP / batch jitter adds uncertainty |
@@ -31,25 +31,27 @@ fusion — especially GPS.
 When a device uses the kernel IIO buffer (`scan_elements` present, default path
 in `internal/sensors/buffer.go`):
 
-1. If `current_timestamp_clock` is **`realtime`**, `ts_ns` is the kernel's
-   timestamp for that buffer frame — the Pi wall clock at capture, which is the
-   closest thing to true sample time for IMU, baro, etc. on the Pi.
-2. Otherwise kingfisher falls back to the buffer's raw `timestamp_ns` channel (if
-   any), or finally `time.Now()` when the frame is read.
+1. Kingfisher sets `current_timestamp_clock` to **`monotonic`** on every
+   buffered cabin device (ICM-45686, BMP581/`bmp580`, and any other IIO
+   buffer). `CLOCK_MONOTONIC` does not jump when chrony steps the wall
+   clock. ICM-45686 hwfifo needs this because `inv_sensors_timestamp`
+   adds the chip period and refuses to follow a `CLOCK_REALTIME` step;
+   BMP581 exposes the same attribute, so every buffered stream uses one
+   mapping.
+2. Each driver timestamp is mapped onto the current `CLOCK_REALTIME`
+   (`mono + (realtime − monotonic)`). Sample spacing stays the driver's.
+   Stored `ts_ns` remains Unix-epoch wall time so GPS, pod, and derived
+   rows still join on one clock.
+3. If `current_timestamp_clock` cannot be set, kingfisher keeps the
+   realtime driver timestamp. A step-sized mismatch between that timeline
+   and the wall clock is applied as a constant offset; the value is still
+   the driver timestamp plus that offset, not `time.Now()`.
+4. If the buffer has no timestamp channel, kingfisher falls back to
+   `time.Now()` when the frame is read.
 
-Kingfisher stores that driver timestamp as `ts_ns`.
-
-The ICM-45686 hwfifo path is the exception. `inv_sensors_timestamp` builds
-each sample time by adding the chip period to the previous timestamp and
-does not jump when `CLOCK_REALTIME` steps. After a chrony step those
-samples keep the pre-step epoch while GPS, BMP581, and AHRS follow the
-new wall clock. Kingfisher therefore sets the ICM buffer clock to
-**`monotonic`** and maps each driver timestamp onto the current
-`CLOCK_REALTIME` (`mono + (realtime − monotonic)`). Sample spacing stays
-the driver's. If the clock attribute cannot be changed, a step-sized
-mismatch between the realtime driver timeline and the wall clock is
-applied as a constant offset; the timestamp is still the driver value
-plus that offset, not `time.Now()`.
+`sensor_attrs` records `current_timestamp_clock` after the switch, so a
+flight DB shows `monotonic` while sample `ts_ns` values are mapped wall
+times.
 
 When `sampling_frequency` is above the stored `sample_hz`, frames are
 boxcar-averaged and **`ts_ns` is the midpoint** of the first and last kernel
@@ -173,8 +175,10 @@ temperature. The temperature is the sensor reading (`static_temp_c` or cabin
 
 ## Other database timestamps
 
-- **`sensor_attrs.ts_ns`** — when attributes were snapshotted (startup, reload,
-  or attr change), not sensor physics time.
+- **`sensor_attrs.ts_ns`** — when attributes were snapshotted (startup, after
+  the buffered timestamp-clock switch, reload, or attr change), not sensor
+  physics time. `current_timestamp_clock` is the buffer clock (`monotonic`
+  after a successful switch), not the mapped `ts_ns` time base.
 - **`_session.start_time`** and the **DB filename** — Pi wall clock at open.
   Kingfisher starts *before* chrony syncs (RTC keeps the clock within ~1 s), so
   the filename is normally accurate to ~1 s. If the wall clock is untrusted at
