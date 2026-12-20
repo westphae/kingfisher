@@ -39,6 +39,18 @@ in `internal/sensors/buffer.go`):
 
 Kingfisher stores that driver timestamp as `ts_ns`.
 
+The ICM-45686 hwfifo path is the exception. `inv_sensors_timestamp` builds
+each sample time by adding the chip period to the previous timestamp and
+does not jump when `CLOCK_REALTIME` steps. After a chrony step those
+samples keep the pre-step epoch while GPS, BMP581, and AHRS follow the
+new wall clock. Kingfisher therefore sets the ICM buffer clock to
+**`monotonic`** and maps each driver timestamp onto the current
+`CLOCK_REALTIME` (`mono + (realtime − monotonic)`). Sample spacing stays
+the driver's. If the clock attribute cannot be changed, a step-sized
+mismatch between the realtime driver timeline and the wall clock is
+applied as a constant offset; the timestamp is still the driver value
+plus that offset, not `time.Now()`.
+
 When `sampling_frequency` is above the stored `sample_hz`, frames are
 boxcar-averaged and **`ts_ns` is the midpoint** of the first and last kernel
 timestamps in that window (not the last frame, and not `time.Now()`).
@@ -51,7 +63,8 @@ Typical residual error vs the chip's physical sample instant:
   200 Hz chip stored at 25 Hz) — the midpoint removes the previous end-of-window bias.
 - Any host clock slewing from chrony (usually negligible with PPS).
 
-Implementation: `internal/sensors/buffer.go::sampleTimeNs`.
+Implementation: `internal/sensors/buffer.go::sampleTimeNs` and
+`publishedTimestampNs`.
 
 ## Cabin IIO (polled / legacy)
 
@@ -143,7 +156,9 @@ not advance, returns without integrating gyro. A constant 600–700 ms pipeline
 lag cancels in that difference, so GPS acceleration uses the interval between
 fix epochs. Stamp `TW` with a new value only when the fix is new. Putting wall
 clock into `TW` on every 20 Hz tick would assign one GPS velocity change to a
-single AHRS period.
+single AHRS period. Kingfisher calls `Compute` only when `TW` advances, or
+when the GPS sample has been silent for one second, so a healthy 5–10 Hz GPS
+stream is not logged as a stall on the 20 Hz AHRS ticks between fixes.
 
 ### Airspeed and altitude columns
 
