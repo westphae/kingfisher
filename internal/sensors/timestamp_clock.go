@@ -45,11 +45,13 @@ func isMonotonicClock(clock string) bool {
 	}
 }
 
-// preferMonotonicTimestampClock asks a hwfifo device to stamp buffers on
-// CLOCK_MONOTONIC. inv_sensors_timestamp advances by adding the sample
-// period and refuses to jump, so a CLOCK_REALTIME step leaves ICM-45686
-// timestamps on the pre-step epoch. CLOCK_MONOTONIC never steps. The
-// attribute is writable only while the buffer is disabled.
+// preferMonotonicTimestampClock asks a buffered IIO device to stamp
+// buffers on CLOCK_MONOTONIC. CLOCK_MONOTONIC never steps, so a chrony
+// CLOCK_REALTIME step cannot desynchronize cabin sensors. ICM-45686
+// hwfifo is the known failure (inv_sensors_timestamp refuses to jump);
+// BMP581 and other hrtimer devices expose the same attribute, and one
+// clock keeps every buffered stream on the same mapping. The attribute
+// is writable only while the buffer is disabled.
 func (r *iioReader) preferMonotonicTimestampClock() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -111,17 +113,18 @@ func abs64(v int64) int64 {
 }
 
 // publishedTimestampNs is the ts_ns stored for one IIO buffer frame.
-// Realtime driver timestamps are kept as the kernel wrote them, except
-// when a hwfifo timeline failed to follow a CLOCK_REALTIME step. Monotonic
-// driver timestamps are mapped onto the current wall clock.
-func publishedTimestampNs(rec iio.Record, clock string, hwFIFO bool, align *clockStepAlign) int64 {
+// Monotonic driver timestamps are mapped onto the current wall clock.
+// If current_timestamp_clock could not be set to monotonic, a realtime
+// timeline that failed to follow a CLOCK_REALTIME step is shifted by
+// the observed step. The stored value is never replaced with time.Now().
+func publishedTimestampNs(rec iio.Record, clock string, align *clockStepAlign) int64 {
 	clock = strings.TrimSpace(clock)
 	ts := sampleTimeNs(rec, clock)
 	if isMonotonicClock(clock) {
 		wall, mono := clockPair()
 		return mapMonoNsToWall(ts, wall, mono)
 	}
-	if hwFIFO && clock == "realtime" && align != nil {
+	if clock == "realtime" && align != nil {
 		wall, _ := clockPair()
 		return align.apply(ts, wall)
 	}

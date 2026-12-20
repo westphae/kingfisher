@@ -160,3 +160,40 @@ func TestIsMonotonicClock(t *testing.T) {
 		t.Fatal("realtime is not monotonic")
 	}
 }
+
+func TestPublishedTimestampNsMapsMonotonicForAnyBufferedDevice(t *testing.T) {
+	monoTs := int64(42 * time.Second)
+	rec := iio.Record{
+		Time:   time.Now(),
+		Values: map[string]float64{"timestamp_ns": float64(monoTs)},
+	}
+	got := publishedTimestampNs(rec, "monotonic", nil)
+	wall, mono := clockPair()
+	want := mapMonoNsToWall(monoTs, wall, mono)
+	if abs64(got-want) > int64(5*time.Millisecond) {
+		t.Fatalf("mapped %d want ~%d", got, want)
+	}
+	// BMP581 and ICM share this path: a realtime fallback still uses the
+	// driver timestamp when no step aligner is supplied.
+	realtime := iio.Record{Time: time.Unix(0, 99)}
+	if got := publishedTimestampNs(realtime, "realtime", nil); got != 99 {
+		t.Fatalf("realtime passthrough %d", got)
+	}
+}
+
+func TestPublishedTimestampNsRealtimeFallbackAlignsStep(t *testing.T) {
+	var a clockStepAlign
+	wall := time.Date(2026, 12, 20, 14, 48, 44, 0, time.UTC).UnixNano()
+	kernel := wall - int64(3*time.Millisecond)
+	rec := iio.Record{Time: time.Unix(0, kernel)}
+	if got := a.apply(sampleTimeNs(rec, "realtime"), wall); got != kernel {
+		t.Fatalf("healthy %d", got)
+	}
+	step := int64(21287 * time.Second)
+	wall += int64(40*time.Millisecond) + step
+	kernel += int64(40 * time.Millisecond)
+	got := a.apply(kernel, wall)
+	if got != kernel+step {
+		t.Fatalf("fallback step got %d want %d", got, kernel+step)
+	}
+}
