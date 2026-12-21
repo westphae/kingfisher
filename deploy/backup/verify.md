@@ -12,12 +12,18 @@ data on a single device; this closes that gap without any manual `rsync`.
   `ssh` (rsync over SSH — encrypted + key-based, but ADM restricts admin SSH so it
   may refuse with "connection closed"/"not allowed at this time"). **Default and
   recommended: `rsyncd`.**
-- **Triggers:** NM dispatcher on **wlan1 up** (primary) + an **hourly timer**
-  fallback. Both no-op when wlan1 has no address (i.e. in the aircraft) or the NAS
-  is unreachable.
+- **Triggers:** NM dispatcher on **wlan1 up** (primary), an **hourly timer**
+  fallback, and **`OnSuccess=`** on `kingfisher-jpi-ingest.service` so a
+  successful JPI merge pushes the rewritten flight DBs without waiting for
+  the next timer tick. All three no-op when wlan1 has no address (i.e. in
+  the aircraft) or the NAS is unreachable. The backup script holds its own
+  `flock`, so an ingest-triggered start while a backup is already running
+  skips.
 - **Safety:** additive only (no `--delete`); the live DB and every `-wal`/`-shm`
-  sidecar are excluded, so only closed, consistent DBs are copied. Runs `Nice=10 /
-  idle` I/O so it never contends with the recorder.
+  sidecar are excluded, so only closed, consistent DBs are copied. `rsync`
+  uses `--checksum` so a closed DB rewritten by JPI ingest is copied even
+  when size and mtime would have skipped it. Runs `Nice=10 / idle` I/O so
+  it never contends with the recorder.
 
 ## Files
 
@@ -101,6 +107,10 @@ systemctl list-timers kingfisher-flight-backup.timer --no-pager
 # Dispatcher wired:
 sudo /etc/NetworkManager/dispatcher.d/90-kingfisher-backup wlan1 up
 journalctl -u kingfisher-flight-backup.service -n 10 --no-pager
+
+# Ingest OnSuccess wired (backup unit must already be installed):
+systemctl show -p OnSuccess kingfisher-jpi-ingest.service
+# Expect: OnSuccess=kingfisher-flight-backup.service
 ```
 
 ### No-op cases (all expected, logged, exit 0)
@@ -122,3 +132,6 @@ journalctl -u kingfisher-flight-backup.service -n 10 --no-pager
   `--partial` makes it resumable across dropped connections. The oneshot has
   `TimeoutStartSec=infinity` so a long rsync is not killed at the hourly timer
   tick (`flock` still skips overlapping starts).
+- **`--checksum`:** both sides read every candidate file to compare contents.
+  That is slower than the default size+mtime quick check, and it is what
+  catches a JPI merge that rewrites a closed DB in place.

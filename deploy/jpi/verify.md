@@ -5,6 +5,9 @@ only a place Eric drops `UYYMMDD.JPI`. This timer copies those files into
 `~/kingfisher/engine/raw/` and then runs the merge. It does not write a
 database that lives on the NAS, and it does not fetch the flights folder.
 Flight databases stay on the Pi; `deploy/backup/` is what pushes them.
+After a successful ingest, `OnSuccess=` on the ingest unit starts
+`kingfisher-flight-backup.service` so those rewritten DBs are copied
+without waiting for the hourly backup timer.
 
 NAS access is a restricted SSH key on the Pi at `~/.ssh/nas_ro`. The NAS
 account is forced to `rrsync -ro` rooted at the JPI folder, so the rsync
@@ -119,11 +122,24 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now kingfisher-jpi-ingest.timer
 ```
 
+Install `kingfisher-flight-backup.service` first (`deploy/backup/verify.md`).
+The ingest unit's `OnSuccess=kingfisher-flight-backup.service` starts that
+system oneshot after a clean ingest. The backup unit has its own `flock`
+and no-op checks for a missing `wlan1` address or an unreachable NAS, so
+the extra start is safe. `OnSuccess=` is systemd 249+ (Debian 13 /
+Raspberry Pi OS). Reinstall this unit and `daemon-reload` after pulling
+the change.
+
 `/etc/kingfisher-jpi-ingest.conf` is optional. When it exists it is sourced
 after `jpi.env` and overrides it. Copy
 `deploy/jpi/kingfisher-jpi-ingest.conf.example` only if you want that.
 
 One shot: `sudo systemctl start kingfisher-jpi-ingest.service`
+
+After a successful one shot, `journalctl -u kingfisher-flight-backup.service`
+should show a backup start (or a logged skip if the Pi is not on the home
+LAN). `systemctl show -p OnSuccess kingfisher-jpi-ingest.service` should
+print `OnSuccess=kingfisher-flight-backup.service`.
 
 The oneshot runs as `eric`, so it can read `~/kingfisher`, `~/.ssh/nas_ro`,
 and the repo checkout at `REPO`. `TimeoutStartSec=infinity` because a
