@@ -339,10 +339,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) healthReport(ctx context.Context, cfg *config.Config, free any) health.Report {
+	hub := s.hub.SnapshotNow()
 	in := health.GatherIn{
 		Now:       time.Now(),
+		NowMonoNs: hub.ServerMonoNs,
 		UPSWarnS:  cfg.OLED.UPSWarnSeconds(),
-		Hub:       s.hub.SnapshotNow(),
+		Hub:       hub,
 		Cfg:       cfg,
 		IIONames:  s.cfg.IIODeviceNames(),
 		ExpectGPS: s.gps != nil,

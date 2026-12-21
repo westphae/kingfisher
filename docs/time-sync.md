@@ -1,8 +1,8 @@
 # GNSS Time Sync
 
 Kingfisher records everything against the host's `CLOCK_REALTIME` time base. The
-flight DB filename, `_session.start_time`, buffered IIO timestamps on
-`current_timestamp_clock == realtime`, pod wall-clock reconstruction, and
+flight DB filename, `_session.start_time`, buffered IIO timestamps (captured on
+`monotonic` and mapped onto wall clock), pod wall-clock reconstruction, and
 derived-stream timestamps all assume the Pi wall clock is already sane.
 
 Per-table **`ts_ns`** semantics, GPS **`fix_time_unix_s`** vs row time, and

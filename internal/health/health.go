@@ -71,6 +71,7 @@ type GatherIn struct {
 	UPSWarnS   float64
 
 	Hub        live.Snapshot
+	NowMonoNs  int64
 	Recording  store.RecordingState
 	DiskFree   *int64
 	Clock      clock.DisciplineStatus
@@ -88,6 +89,9 @@ type GatherIn struct {
 func Evaluate(in GatherIn) Report {
 	if in.Now.IsZero() {
 		in.Now = time.Now()
+	}
+	if in.NowMonoNs == 0 {
+		in.NowMonoNs = in.Hub.ServerMonoNs
 	}
 	if in.StaleAfter <= 0 {
 		in.StaleAfter = StaleAfter
@@ -338,9 +342,24 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 	if in.Hub.ServerTsNs > 0 {
 		nowNs = in.Hub.ServerTsNs
 	}
+	nowMono := in.NowMonoNs
+	if nowMono == 0 {
+		nowMono = in.Hub.ServerMonoNs
+	}
 	fresh := func(name string) bool {
 		sm, ok := in.Hub.Devices[name]
-		if !ok || sm.TsNs == 0 {
+		if !ok {
+			return false
+		}
+		// Receive age is CLOCK_MONOTONIC, so a chrony step of
+		// CLOCK_REALTIME cannot mark a still-streaming sensor missing.
+		// A genuine stall or disconnect stops Publish, and RecvMonoNs
+		// ages out. Tests that omit RecvMonoNs keep the wall-clock
+		// ts_ns check.
+		if sm.RecvMonoNs > 0 && nowMono > 0 {
+			return nowMono-sm.RecvMonoNs <= int64(staleAfter)
+		}
+		if sm.TsNs == 0 {
 			return false
 		}
 		return nowNs-sm.TsNs <= int64(staleAfter)

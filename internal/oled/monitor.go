@@ -253,10 +253,12 @@ func (m *Monitor) redraw(now time.Time) {
 
 func (m *Monitor) evaluate(now time.Time) health.Report {
 	cfg := m.src.Holder.Get()
+	hub := m.src.Hub.SnapshotNow()
 	in := health.GatherIn{
 		Now:       now,
+		NowMonoNs: hub.ServerMonoNs,
 		UPSWarnS:  cfg.OLED.UPSWarnSeconds(),
-		Hub:       m.src.Hub.SnapshotNow(),
+		Hub:       hub,
 		Cfg:       cfg,
 		IIONames:  m.src.Holder.IIODeviceNames(),
 		ExpectGPS: m.src.GPS != nil,

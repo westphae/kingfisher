@@ -1,9 +1,13 @@
 package derive
 
 import (
+	"bytes"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/westphae/goflying/ahrs"
 	"github.com/westphae/kingfisher/internal/config"
 	"github.com/westphae/kingfisher/internal/gps"
 	"github.com/westphae/kingfisher/internal/live"
@@ -136,5 +140,139 @@ func TestBuildMeasurementSingleChipMagRaw(t *testing.T) {
 	}
 	if m.M1 != 11 || m.M2 != 22 || m.M3 != 33 {
 		t.Fatalf("single-chip mag should be raw: M=(%v,%v,%v)", m.M1, m.M2, m.M3)
+	}
+}
+
+func movingMeasurement(tSec, tw float64) *ahrs.Measurement {
+	m := ahrs.NewMeasurement()
+	m.T = tSec
+	m.TW = tw
+	m.WValid = true
+	m.W1 = 0
+	m.W2 = 80 // kt north, above minGS
+	m.A1, m.A2, m.A3 = 0, 0, 1
+	m.B1, m.B2, m.B3 = 0, 0, 0
+	return m
+}
+
+func TestShouldComputeAHRS_holdsBetween10HzFixes(t *testing.T) {
+	m := movingMeasurement(1.00, 100.0)
+	if !shouldComputeAHRS(m, 0, 0) {
+		t.Fatal("first GPS sample must compute")
+	}
+	if !shouldComputeAHRS(m, 99.9, 20*time.Millisecond) {
+		t.Fatal("new TW must compute")
+	}
+	held := movingMeasurement(1.05, 100.0)
+	if shouldComputeAHRS(held, 100.0, 50*time.Millisecond) {
+		t.Fatal("held TW with fresh GPS must skip")
+	}
+	if !shouldComputeAHRS(held, 100.0, gpsTWHold) {
+		t.Fatal("held TW after gpsTWHold must compute so a real stall logs")
+	}
+	noGPS := movingMeasurement(1.05, 100.0)
+	noGPS.WValid = false
+	if !shouldComputeAHRS(noGPS, 100.0, 0) {
+		t.Fatal("attitude-only ticks must still compute")
+	}
+}
+
+func TestAHRS_healthy10HzDoesNotLogStall(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	provider := ahrs.NewSimpleAHRS()
+	var lastTW float64
+	t0 := 1_766_000_000.0
+	// 3 s of 20 Hz AHRS with 10 Hz GPS: TW advances every other tick.
+	for i := 0; i < 60; i++ {
+		tSec := t0 + float64(i)*0.05
+		tw := t0 + float64(i/2)*0.10
+		age := time.Duration(i%2) * 50 * time.Millisecond
+		m := movingMeasurement(tSec, tw)
+		if !shouldComputeAHRS(m, lastTW, age) {
+			continue
+		}
+		provider.Compute(m)
+		lastTW = m.TW
+	}
+	text := buf.String()
+	if strings.Contains(text, "GPS updates stalled") || strings.Contains(text, "GPS updates resumed") {
+		t.Fatalf("healthy 10 Hz GPS logged a stall:\n%s", text)
+	}
+}
+
+func TestAHRS_gpsOutageStillLogs(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	provider := ahrs.NewSimpleAHRS()
+	var lastTW float64
+	t0 := 1_766_000_000.0
+	tw := t0
+	for i := 0; i < 10; i++ {
+		tSec := t0 + float64(i)*0.05
+		if i%2 == 0 {
+			tw = tSec
+		}
+		m := movingMeasurement(tSec, tw)
+		if shouldComputeAHRS(m, lastTW, time.Duration(i%2)*50*time.Millisecond) {
+			provider.Compute(m)
+			lastTW = m.TW
+		}
+	}
+	// Freeze GPS for 2.5 s. Age grows; after gpsTWHold, Compute runs and
+	// SimpleAHRS logs the stall once.
+	heldTW := lastTW
+	for i := 0; i < 50; i++ {
+		tSec := t0 + 0.5 + float64(i)*0.05
+		age := time.Duration(i+1) * 50 * time.Millisecond
+		m := movingMeasurement(tSec, heldTW)
+		if shouldComputeAHRS(m, lastTW, age) {
+			provider.Compute(m)
+			lastTW = m.TW
+		}
+	}
+	text := buf.String()
+	if !strings.Contains(text, "GPS updates stalled") {
+		t.Fatalf("genuine outage did not log stall:\n%s", text)
+	}
+	if strings.Contains(text, "resumed after 0s") {
+		t.Fatalf("outage resumed immediately:\n%s", text)
+	}
+
+	buf.Reset()
+	resumeTW := t0 + 3.0
+	m := movingMeasurement(t0+3.0, resumeTW)
+	if !shouldComputeAHRS(m, lastTW, 0) {
+		t.Fatal("resumed GPS must compute")
+	}
+	provider.Compute(m)
+	text = buf.String()
+	if !strings.Contains(text, "GPS updates resumed") {
+		t.Fatalf("resume not logged:\n%s", text)
+	}
+	if strings.Contains(text, "after 0s") {
+		t.Fatalf("resume reported 0s after a multi-second outage:\n%s", text)
+	}
+}
+
+func TestGPSSampleAge_usesMonotonicReceive(t *testing.T) {
+	snap := live.Snapshot{
+		ServerTsNs:   2_000_000_000_000,
+		ServerMonoNs: 5_000_000_000,
+		Devices: map[string]live.Sample{
+			"gps": {TsNs: 1, RecvMonoNs: 4_900_000_000},
+		},
+	}
+	if got := gpsSampleAge(snap); got != 100*time.Millisecond {
+		t.Fatalf("age %s want 100ms", got)
+	}
+	if got := gpsSampleAge(live.Snapshot{}); got != gpsTWHold {
+		t.Fatalf("missing GPS age %s", got)
 	}
 }

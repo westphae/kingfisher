@@ -103,7 +103,7 @@ Pi host wall clock (`CLOCK_REALTIME`), ideally GNSS-disciplined before recording
 
 | Source | `ts_ns` meaning (summary) |
 |--------|---------------------------|
-| Buffered IIO (ICM45686, …) | Kernel capture time when `current_timestamp_clock == realtime` |
+| Buffered IIO (ICM45686, BMP581, …) | Kernel monotonic capture time mapped onto `CLOCK_REALTIME` |
 | Polled IIO | Time when the periodic sysfs read completed |
 | GPS | Pi time when the TPV was **received**; fix epoch is **`fix_time_unix_s`** |
 | Pod (BMP581, MS4525, MMC5983) | Sample time reconstructed onto Pi clock from pod uptime + `age_us` |

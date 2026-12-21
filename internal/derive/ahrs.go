@@ -22,6 +22,13 @@ import (
 // a stale magnetic reference while accel/gyro keep updating.
 const ahrsMagMaxAgeNs = int64(2 * time.Second)
 
+// gpsTWHold is how long Measurement.TW may sit still before AHRS treats
+// GPS as stalled. SimpleAHRS runs at 20 Hz and GPS at 5–10 Hz, so TW is
+// unchanged on most ticks of a healthy flight. Calling Compute on those
+// ticks made goflying log "GPS updates stalled" / "resumed after 0s"
+// thousands of times. A genuine outage still exceeds this hold.
+const gpsTWHold = time.Second
+
 // AHRSFromHub builds AHRS Measurements from the latest IMU + GPS samples at
 // rateHz and publishes attitude on the "ahrs" virtual device. Angles are
 // degrees (roll, pitch, yaw from mag+IMU fusion — not a raw sensor channel).
@@ -36,6 +43,7 @@ func AHRSFromHub(ctx context.Context, holder *config.Holder, rateHz float64, hub
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var lastMagSrc string
+	var lastTW float64
 	for {
 		select {
 		case <-ctx.Done():
@@ -46,7 +54,8 @@ func AHRSFromHub(ctx context.Context, holder *config.Holder, rateHz float64, hub
 				c := holder.Get()
 				magCfg = &c.Compass
 			}
-			m, magSrc := buildMeasurement(hub.SnapshotNow(), gpsc.LastFix(), magCfg)
+			snap := hub.SnapshotNow()
+			m, magSrc := buildMeasurement(snap, gpsc.LastFix(), magCfg)
 			if magSrc != lastMagSrc {
 				if magSrc == "" {
 					log.Print("ahrs: no mag source — running attitude-only")
@@ -57,6 +66,12 @@ func AHRSFromHub(ctx context.Context, holder *config.Holder, rateHz float64, hub
 			}
 			if m == nil {
 				continue
+			}
+			if !shouldComputeAHRS(m, lastTW, gpsSampleAge(snap)) {
+				continue
+			}
+			if m.WValid {
+				lastTW = m.TW
 			}
 			provider.Compute(m)
 			if !provider.Valid() {
@@ -87,6 +102,50 @@ func AHRSFromHub(ctx context.Context, holder *config.Holder, rateHz float64, hub
 }
 
 func radToDeg(r float64) float64 { return r * 180.0 / math.Pi }
+
+// gpsSampleAge is how old the latest gps hub sample is. Receive age uses
+// CLOCK_MONOTONIC so a wall-clock step is not mistaken for a GPS outage.
+// A missing sample is treated as already stale so a real outage still
+// reaches SimpleAHRS.
+func gpsSampleAge(snap live.Snapshot) time.Duration {
+	sm, ok := snap.Devices["gps"]
+	if !ok {
+		return gpsTWHold
+	}
+	if sm.RecvMonoNs > 0 && snap.ServerMonoNs > 0 {
+		age := snap.ServerMonoNs - sm.RecvMonoNs
+		if age < 0 {
+			return 0
+		}
+		return time.Duration(age)
+	}
+	if sm.TsNs == 0 || snap.ServerTsNs == 0 {
+		return gpsTWHold
+	}
+	age := snap.ServerTsNs - sm.TsNs
+	if age < 0 {
+		return 0
+	}
+	return time.Duration(age)
+}
+
+// shouldComputeAHRS reports whether SimpleAHRS should run this tick.
+// Healthy GPS holds TW between fixes; those ticks are skipped so goflying
+// does not treat a 10 Hz GPS stream as a stall. Compute still runs when
+// TW advances, when there is no GPS velocity, or when the GPS sample has
+// been silent for gpsTWHold.
+func shouldComputeAHRS(m *ahrs.Measurement, lastTW float64, gpsAge time.Duration) bool {
+	if m == nil {
+		return false
+	}
+	if !m.WValid {
+		return true
+	}
+	if lastTW == 0 || math.Abs(m.TW-lastTW) >= 1e-6 {
+		return true
+	}
+	return gpsAge >= gpsTWHold
+}
 
 // buildMeasurement looks for an IMU-flavoured sample in the snapshot
 // (anything with accel + gyro channels) and a GPS fix. Returns nil if

@@ -307,6 +307,14 @@ func (rn *runner) launch(ctx context.Context, cfg *config.Config, r Reader, name
 	if err := applyConfiguredAttrs(r.Name(), r, cfg.DeviceOrDefault(r.Name(), 10)); err != nil {
 		log.Printf("sensors: %s attrs: %v", name, err)
 	}
+	// Switch buffered devices to CLOCK_MONOTONIC before the startup
+	// snapshot so sensor_attrs records the clock the buffer will use.
+	if ir, ok := r.(*iioReader); ok {
+		dev := cfg.DeviceOrDefault(r.Name(), 10)
+		if useBufferedCapture(ir, dev, len(ir.bufferChannels())) {
+			ir.preferMonotonicTimestampClock()
+		}
+	}
 	// Snapshot once before any data ticks so the DB has the "as flown"
 	// configuration even if the user never touches the UI.
 	recs := SnapshotAttrs(r)
