@@ -3,9 +3,11 @@
 #
 # Push-only, additive (never --delete: a backup must not follow local cleanup).
 # Runs on the wlan1-up NM dispatcher event and on an hourly fallback timer, so it
-# fires whenever the Pi is home on the LAN and is a no-op otherwise. Safe to run
-# while kingfisher is recording: the live DB and all -wal/-shm sidecars are
-# excluded, so only closed, consistent flight DBs are copied.
+# fires whenever the Pi is home on the LAN and is a no-op otherwise.
+# Safe to run while kingfisher is recording: the live DB and all -wal/-shm
+# sidecars are excluded, so only closed, consistent flight DBs are copied.
+# --checksum compares file contents rather than size+mtime, so a JPI merge
+# that rewrites a closed DB is copied even when those quick checks match.
 #
 # Transport is chosen in the config (TRANSPORT=rsyncd|ssh).
 #
@@ -102,7 +104,7 @@ if [ -z "$ACTIVE" ]; then
 	ACTIVE="$(ls -t "$SRC_DIR"/*.db 2>/dev/null | head -1 | xargs -r basename 2>/dev/null || true)"
 fi
 
-set -- -a --partial --partial-dir=.kf-partial \
+set -- -a --checksum --partial --partial-dir=.kf-partial \
 	--exclude='*-wal' --exclude='*-shm' --exclude='.kf-partial' \
 	"$XPORT" "$XVAL"
 [ -n "$ACTIVE" ] && { set -- "$@" --exclude="/$ACTIVE"; log "excluding active DB $ACTIVE"; }
