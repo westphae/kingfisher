@@ -1,9 +1,11 @@
 # Kingfisher flight-data backup — system oneshot, runs as the login user so it
 # can read ~/kingfisher/flights and use eric's dedicated backup SSH key.
 #
-# It is a *system* unit (not a --user unit) on purpose: the NM dispatcher and the
-# timer both run in the system manager, so they can start it directly without
-# per-user linger/bus plumbing. User=eric gives it the right filesystem + key.
+# It is a *system* unit (not a --user unit) on purpose: the NM dispatcher, the
+# timer, and OnSuccess= on kingfisher-jpi-ingest.service all run in the system
+# manager, so they can start it directly without per-user linger/bus plumbing.
+# User=eric gives it the right filesystem + key. The script holds its own flock
+# and no-ops when wlan1 is down or the NAS is unreachable.
 #
 # Install:
 #   sudo install -m 755 deploy/backup/kingfisher-flight-backup.sh /usr/local/bin/

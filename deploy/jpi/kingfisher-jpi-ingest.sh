@@ -14,6 +14,8 @@
 # If the NAS is down, the key is unreadable, or TRANSPORT=none, the sync is
 # skipped and the local ingest still runs. A flight that fails the alignment
 # gates is recorded in the ledger and is not a unit failure.
+# A successful oneshot (exit 0) starts kingfisher-flight-backup.service via
+# OnSuccess= on the unit; this script does not invoke the backup itself.
 #
 # Install: see deploy/jpi/verify.md.
 
