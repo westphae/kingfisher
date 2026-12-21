@@ -3,6 +3,14 @@
 # overlapping flights into the Pi's own databases and refreshes the
 # engine-review cache. Flight databases are not fetched.
 #
+# After a successful run, OnSuccess= starts kingfisher-flight-backup.service
+# so merged DBs are pushed to the NAS without waiting for the hourly backup
+# timer. That backup unit is a system oneshot with its own flock and no-op
+# iface/reachability checks, so a start while it is already running, or
+# while the Pi is not on the home LAN, is harmless. OnSuccess= needs
+# systemd 249+ (Debian 13 / Raspberry Pi OS). RemainAfterExit stays unset
+# so this oneshot returns to inactive and OnSuccess= actually fires.
+#
 # Install: deploy/jpi/verify.md
 
 [Unit]
@@ -10,6 +18,7 @@ Description=Kingfisher JPI ingest and engine review
 Documentation=file:///home/eric/go/src/github.com/westphae/kingfisher/deploy/jpi/verify.md
 After=network-online.target
 Wants=network-online.target
+OnSuccess=kingfisher-flight-backup.service
 
 [Service]
 Type=oneshot

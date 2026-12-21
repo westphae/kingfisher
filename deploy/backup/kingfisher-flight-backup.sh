@@ -2,8 +2,9 @@
 # Kingfisher flight-data backup: rsync ~/kingfisher/flights -> NAS.
 #
 # Push-only, additive (never --delete: a backup must not follow local cleanup).
-# Runs on the wlan1-up NM dispatcher event and on an hourly fallback timer, so it
-# fires whenever the Pi is home on the LAN and is a no-op otherwise.
+# Runs on the wlan1-up NM dispatcher event, on an hourly fallback timer, and
+# after a successful JPI ingest (OnSuccess= on kingfisher-jpi-ingest.service),
+# so it fires whenever the Pi is home on the LAN and is a no-op otherwise.
 # Safe to run while kingfisher is recording: the live DB and all -wal/-shm
 # sidecars are excluded, so only closed, consistent flight DBs are copied.
 # --checksum compares file contents rather than size+mtime, so a JPI merge
