@@ -259,8 +259,8 @@ privacy settings, and verification.
 
 Requires `ahrs.enabled` for attitude. Traffic and weather are not sent (no ADS-B
 receiver). Check `/api/status` → `gdl90` for client count and last send time;
-`tcpdump -i wlan0 udp port 4000` should show steady packets when an EFB is
-connected.
+`tcpdump` on the AP interface (`kf-ap` / built-in Wi-Fi MAC) for UDP port 4000
+should show steady packets when an EFB is connected.
 
 ### systemd user service (boot)
 

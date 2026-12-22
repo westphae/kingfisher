@@ -295,9 +295,10 @@ one tick, the pod **backs off** the last changed rate (or halves it) and runs
   three are distinct).
 * **WiFi never associates**: the Pi-side AP must be on a 2.4 GHz
   channel — the C3 has no 5 GHz radio. The bench AP also matters: a
-  Pi 5 running `hostapd` on `wlan0` is the supported topology.
+  Pi 5 running NetworkManager `kf-ap` on the built-in Wi-Fi is the
+  supported topology.
 * **Packets arrive at the Pi but kingfisher never shows the pod**:
-  check `tcpdump -i wlan0 udp port 47808` for raw frames. If frames
+  check `tcpdump` on the AP interface for `udp port 47808` raw frames. If frames
   are present, the issue is either the CRC (most likely — re-verify
   the postcard schema matches `pod_wire/`) or the kingfisher pod
   listener is bound to a different interface; confirm with `ss -lup`.
