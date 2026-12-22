@@ -31,9 +31,10 @@ and the hourly run still merges them.
      eric@192.168.86.40: ~/kingfisher/engine/raw/
    ```
 
-   There is no `--delete`. A missing key, a missing `wlan1` address, or an
-   unreachable host is a skip, not a failed unit. `ConnectTimeout=10` is
-   there so a host that accepts TCP and then stalls cannot hang the oneshot.
+   There is no `--delete`. A missing key, a missing USB dongle (Holonet)
+   address, or an unreachable host is a skip, not a failed unit.
+   `ConnectTimeout=10` is there so a host that accepts TCP and then stalls
+   cannot hang the oneshot.
 2. `analyze_flights.py jpi-auto` merges new or changed JPI files into the
    flight DBs they overlap. It first checks the ledger for file and DB
    mtime/size (and SHA when a file has changed). If nothing is new, it
@@ -107,8 +108,9 @@ On the NAS, the forced command is `rrsync -ro` with its root at the JPI
 folder. The Pi never gets a shell and cannot write. The one-time host-key
 acceptance belongs in the Pi user's `~/.ssh/known_hosts`, not in git.
 
-The pull runs only when `REQUIRE_IFACE` (default `wlan1`) has an address,
-same idea as the flight backup: not from the airplane.
+The pull runs only when `REQUIRE_IFACE` (the USB dongle / Holonet interface)
+has an address, same idea as the flight backup: not from the airplane.
+Pass the dongle's current interface name; `wlan0`/`wlan1` can swap.
 
 ## Install
 
@@ -125,8 +127,8 @@ sudo systemctl enable --now kingfisher-jpi-ingest.timer
 Install `kingfisher-flight-backup.service` first (`deploy/backup/verify.md`).
 The ingest unit's `OnSuccess=kingfisher-flight-backup.service` starts that
 system oneshot after a clean ingest. The backup unit has its own `flock`
-and no-op checks for a missing `wlan1` address or an unreachable NAS, so
-the extra start is safe. `OnSuccess=` is systemd 249+ (Debian 13 /
+and no-op checks for a missing USB dongle (Holonet) address or an unreachable
+NAS, so the extra start is safe. `OnSuccess=` is systemd 249+ (Debian 13 /
 Raspberry Pi OS). Reinstall this unit and `daemon-reload` after pulling
 the change.
 
