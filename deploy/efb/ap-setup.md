@@ -1,8 +1,8 @@
 # Pi AP setup for EFB apps (ForeFlight, iFlyEFB)
 
 Use when the Pi runs the **`kf-ap`** Wi‑Fi access point (NetworkManager
-`ipv4.method: shared` on `wlan0`, typically **`192.168.10.1/24`**) and tablets
-should receive GDL90 from kingfisher.
+`ipv4.method: shared` on the built-in Wi-Fi (`88:a2:9e:c6:43:c9`), typically
+**`192.168.10.1/24`**) and tablets should receive GDL90 from kingfisher.
 
 Kingfisher broadcasts Stratux-compatible GDL90 on UDP port **4000**. Enable in
 `~/.config/kingfisher/config.json`:
@@ -30,7 +30,8 @@ Pin each tablet by MAC so it always gets the same address in the pool
 After a device joins `kf-ap`:
 
 ```bash
-sudo cat /var/lib/NetworkManager/dnsmasq-wlan0.leases
+sudo cat /var/lib/NetworkManager/dnsmasq-<iface>.leases
+# <iface> is whichever interface has the built-in Wi-Fi MAC (88:a2:9e:c6:43:c9)
 ```
 
 Columns: `epoch MAC IP hostname clientid`.
@@ -101,7 +102,8 @@ Requires `ahrs.enabled` for attitude.
 
 ```bash
 curl -s http://127.0.0.1:8080/api/status | jq .gdl90
-sudo tcpdump -i wlan0 -n udp port 4000
+sudo tcpdump -i <ap-iface> -n udp port 4000
+# <ap-iface> is the AP interface (built-in Wi-Fi MAC 88:a2:9e:c6:43:c9)
 ```
 
 Expect `clients` ≥ 1, rising `msgs_sent`, and `192.168.10.1` → each tablet IP

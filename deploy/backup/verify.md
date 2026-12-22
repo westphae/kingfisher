@@ -12,13 +12,15 @@ data on a single device; this closes that gap without any manual `rsync`.
   `ssh` (rsync over SSH — encrypted + key-based, but ADM restricts admin SSH so it
   may refuse with "connection closed"/"not allowed at this time"). **Default and
   recommended: `rsyncd`.**
-- **Triggers:** NM dispatcher on **wlan1 up** (primary), an **hourly timer**
-  fallback, and **`OnSuccess=`** on `kingfisher-jpi-ingest.service` so a
-  successful JPI merge pushes the rewritten flight DBs without waiting for
-  the next timer tick. All three no-op when wlan1 has no address (i.e. in
-  the aircraft) or the NAS is unreachable. The backup script holds its own
-  `flock`, so an ingest-triggered start while a backup is already running
-  skips.
+- **Triggers:** NM dispatcher when the **USB dongle (Holonet) comes up**
+  (primary), an **hourly timer** fallback, and **`OnSuccess=`** on
+  `kingfisher-jpi-ingest.service` so a successful JPI merge pushes the
+  rewritten flight DBs without waiting for the next timer tick. All three
+  no-op when the USB dongle has no address (i.e. in the aircraft) or the
+  NAS is unreachable. The backup script holds its own `flock`, so an
+  ingest-triggered start while a backup is already running skips.
+  `wlan0`/`wlan1` can swap; where a command needs an interface, pass the
+  dongle's current name.
 - **Safety:** additive only (no `--delete`); the live DB and every `-wal`/`-shm`
   sidecar are excluded, so only closed, consistent DBs are copied. `rsync`
   uses `--checksum` so a closed DB rewritten by JPI ingest is copied even
@@ -66,8 +68,8 @@ Then set up **one** transport:
    ssh -i ~/.ssh/kingfisher_backup admin@192.168.86.40 'ls -ld /volume1/Public/data/kingfisher/flights'
    ```
    Optionally harden: prefix the new `authorized_keys` line on the NAS with
-   `from="192.168.86.151",restrict ` so the key works only from the Pi's wlan1 IP
-   and can't open a shell.
+   `from="192.168.86.151",restrict ` so the key works only from the USB dongle
+   home-LAN IP and can't open a shell.
    > If SSH returns "connection closed"/"not allowed at this time", ADM is
    > restricting admin SSH — use Option A.
 
@@ -90,7 +92,7 @@ sudo systemctl enable --now kingfisher-flight-backup.timer
 ## 3. Verify
 
 ```sh
-# Manual run (must be on the home LAN, wlan1 up):
+# Manual run (must be on the home LAN, USB dongle / Holonet up):
 sudo systemctl start kingfisher-flight-backup.service
 journalctl -u kingfisher-flight-backup.service -n 40 --no-pager
 # Expect: "excluding active DB <name>" (if recording), then "backup complete".
@@ -104,8 +106,8 @@ ssh -i ~/.ssh/kingfisher_backup admin@192.168.86.40 'ls /volume1/Public/data/kin
 # Timer scheduled?
 systemctl list-timers kingfisher-flight-backup.timer --no-pager
 
-# Dispatcher wired:
-sudo /etc/NetworkManager/dispatcher.d/90-kingfisher-backup wlan1 up
+# Dispatcher wired (pass the USB dongle's current interface name; wlan0/wlan1 can swap):
+sudo /etc/NetworkManager/dispatcher.d/90-kingfisher-backup <dongle-iface> up
 journalctl -u kingfisher-flight-backup.service -n 10 --no-pager
 
 # Ingest OnSuccess wired (backup unit must already be installed):
@@ -115,7 +117,8 @@ systemctl show -p OnSuccess kingfisher-jpi-ingest.service
 
 ### No-op cases (all expected, logged, exit 0)
 
-- **In the aircraft** (`wlan1` down): `"wlan1 has no global address; not home — skipping"`.
+- **In the aircraft** (USB dongle down): `"<dongle-iface> has no global address; not home — skipping"`
+  (`REQUIRE_IFACE` is the dongle's current interface name).
 - **NAS off/unreachable:** `"192.168.86.40:<port> unreachable; skipping"`.
 - **Overlapping run:** `"another backup is already running; skipping"`.
 

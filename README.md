@@ -176,12 +176,12 @@ stay for a few weeks so old bookmarks keep working. Adjust the list if you
 build another host:
 
 ```caddyfile
-https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1 {
+https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1, https://kf-pi.mammut-alnitak.ts.net {
     tls internal
     reverse_proxy localhost:8080
 }
 
-http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1 {
+http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1, http://kf-pi.mammut-alnitak.ts.net {
     redir https://{host}{uri} permanent
 }
 ```
@@ -259,8 +259,8 @@ privacy settings, and verification.
 
 Requires `ahrs.enabled` for attitude. Traffic and weather are not sent (no ADS-B
 receiver). Check `/api/status` → `gdl90` for client count and last send time;
-`tcpdump -i wlan0 udp port 4000` should show steady packets when an EFB is
-connected.
+`tcpdump` on the AP interface (`kf-ap` / built-in Wi-Fi MAC) for UDP port 4000
+should show steady packets when an EFB is connected.
 
 ### systemd user service (boot)
 
