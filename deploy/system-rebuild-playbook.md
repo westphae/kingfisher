@@ -19,7 +19,7 @@ None are reconstructable by the OS install:
 
 | What | Where it goes | Notes |
 |---|---|---|
-| Wi-Fi client PSK | `/etc/NetworkManager/system-connections/*.nmconnection` | home-LAN uplink on wlan1 (Phase 10) |
+| Wi-Fi client PSK | `/etc/NetworkManager/system-connections/*.nmconnection` | Holonet uplink on the USB Wi-Fi dongle (Phase 10) |
 | App config | `~/.config/kingfisher/config.json` | aircraft, pod, GDL90 clients, trusted devices |
 | SSH `authorized_keys` | `~/.ssh/authorized_keys` | your key access |
 | Flight data (optional) | `~/kingfisher/flights/` | restore from backup, or start empty |
@@ -49,7 +49,9 @@ generated on first run (expect one known_hosts prompt; tablets re-trust HTTPS on
         rootfs with `[main]` + `WirelessEnabled=true`.
    - (optional, smooths headless bring-up) on the rootfs: pre-copy `Holonet.nmconnection`
      into `/etc/NetworkManager/system-connections/` (0600 root:root) so it joins the home
-     LAN immediately; pre-set `/etc/hostname` to `kf-pi` and `/etc/hosts`
+     LAN immediately. That file must carry `802-11-wireless.mac-address=00:22:F4:D9:35:B6`
+     (USB dongle) with `connection.interface-name` cleared; pre-set `/etc/hostname`
+     to `kf-pi` and `/etc/hosts`
      (`127.0.1.1 kf-pi kingfisher`, keeping the `kingfisher` alias for a few weeks) and
      `/etc/localtime → /usr/share/zoneinfo/Etc/UTC` — step 4 is then already done.
 3. Partition plan — 128G root, rest `/home` (~804G on a 1TB SSD; the roomy root leaves
@@ -158,7 +160,7 @@ sudo apt install -y rtl-sdr librtlsdr-dev libshout3-dev libmp3lame-dev libfftw3-
 `python3-pymupdf`, `python3-pypdf`, `cifs-utils`, `ntfs-3g`, `lua5.1`, `luajit`,
 `rpi-connect-lite` (installed but off), `rpi-usb-gadget`, `usb-modeswitch`,
 `rpicam-apps-lite`, `kms++-utils`, `v4l-utils`, `mkvtoolnix`, `firmware-atheros/libertas/mediatek/realtek`
-(unless the wlan1 dongle needs one — check `lsusb`/`dmesg` for which firmware wlan1 loads!).
+(unless the USB Wi-Fi dongle needs one — check `lsusb`/`dmesg` for which firmware the dongle loads!).
 
 ## Phase 4 — toolchains (non-apt)
 
@@ -345,8 +347,9 @@ RateLimitBurst=5000
 ## Phase 10 — networking
 
 ```sh
-# Access point (open network — see Improvements #1):
-sudo nmcli con add type wifi ifname wlan0 con-name kf-ap ssid kf-ap \
+# Access point (open network — see Improvements #1). Bind by built-in MAC; no ifname.
+sudo nmcli con add type wifi con-name kf-ap ssid kf-ap \
+  802-11-wireless.mac-address 88:A2:9E:C6:43:C9 \
   802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
   802-11-wireless.powersave 2 ipv4.method shared ipv4.addresses 192.168.10.1/24 \
   connection.autoconnect yes connection.autoconnect-priority 100
@@ -354,7 +357,14 @@ sudo nmcli con add type wifi ifname wlan0 con-name kf-ap ssid kf-ap \
 # Client networks: copy the saved .nmconnection files into
 # /etc/NetworkManager/system-connections/ (root:root, mode 0600), then
 # nmcli con reload    — or re-add with nmcli device wifi connect.
+# Pin Holonet to the USB dongle MAC and clear any interface-name binding:
+sudo nmcli con modify Holonet 802-11-wireless.mac-address 00:22:F4:D9:35:B6 connection.interface-name ""
 ```
+
+`wlan0`/`wlan1` probe order can swap across reboots or USB ports, so never pin
+profiles by interface name. `kf-ap` always uses the built-in Wi-Fi
+(`88:A2:9E:C6:43:C9`), including in flight without the dongle. Holonet always
+uses the USB dongle (`00:22:F4:D9:35:B6`), which holds the `.151` reservation.
 
 Connection id and SSID are both `kf-ap`. `pod.wifi_ssid` in
 `~/.config/kingfisher/config.json` is `kf-ap` so the pod firmware (`build.rs`)
@@ -387,8 +397,9 @@ http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http:
 ```
 `sudo systemctl reload caddy`. The internal CA regenerates on a fresh build → re-trust the
 new root cert on the tablets (see `deploy/caddy/README.md`; `sudo caddy trust` locally for
-curl over https). `192.168.86.151` is the Pi's wlan1 address — DHCP-reserve it on the home
-router so it stays put; mDNS (`kf-pi.lan`, `kf-pi.local`) also works and doesn't depend on the lease.
+curl over https). `192.168.86.151` is the USB dongle home-LAN address, reserved by
+dongle MAC `00:22:f4:d9:35:b6` — DHCP-reserve it on the home router so it stays put;
+mDNS (`kf-pi.lan`, `kf-pi.local`) also works and doesn't depend on the lease.
 `kingfisher.lan` and `kingfisher` stay in the site list for a few weeks.
 
 ## Phase 12 — kingfisher app
@@ -543,7 +554,7 @@ ss -xp | grep chrony                      # gpsd connected to both SOCKs
 ls /sys/bus/iio/devices/                  # icm45686 + mmc5983ma present
 systemctl --user status kingfisher        # active; journalctl --user-unit=kingfisher
 curl -k https://192.168.10.1/             # caddy → app (from an AP client)
-iw dev wlan0 get power_save               # off
+iw dev <ap-iface> get power_save          # off; <ap-iface> is whichever iface has the built-in MAC
 journalctl -b -u 'systemd-fsck*'          # clean
 sudo dmesg | grep "setting system clock"  # RTC held time across a cold boot
 ```
@@ -573,7 +584,7 @@ them back without a reason.
    icm45686+mmc5983ma. They live only in ~/go/src (no system footprint); keep the repos,
    just don't install them.
 10. **Wi-Fi firmware for other vendors** (atheros/libertas/mediatek/realtek) — keep only
-    what wlan1's chipset actually needs (check before omitting).
+    what the USB Wi-Fi dongle's chipset actually needs (check before omitting).
 
 # IMPROVEMENTS — forward-looking notes. The items already folded into the phases above
 # (DKMS, watchdog, chrony→gpsd ordering, etckeeper) are marked inline. Power root-cause
@@ -600,16 +611,16 @@ them back without a reason.
    (+ existing `After=`), so restarting chrony automatically restarts gpsd.
 6. **NTP fallback when GPS is absent.** The Debian pool is commented out, so indoors the
    clock free-runs from RTC. Consider re-adding the pool (it's ignored while PPS is
-   selected, and wlan1 provides it a path when present) — or leave GPS-only if you prefer
-   determinism; discuss.
+   selected, and Holonet on the USB dongle provides it a path when present) — or
+   leave GPS-only if you prefer determinism; discuss.
 7. **sshd hardening**: with keys in place, `PasswordAuthentication no` (the AP is open —
    see #1 — so ssh is exposed to anyone who joins).
 8. **Put /etc under version control** (`sudo apt install etckeeper`, git backend). Every
    future tweak is then self-documenting — this playbook stops going stale, and the
    `.bak.*` litter habit dies.
 9. **Automatic flight-data backup**: a timer that rsyncs `~/kingfisher/flights` to your
-   workstation/cloud whenever wlan1 is online; 3.1 G of irreplaceable data currently
-   lives on one device in an aircraft.
+   workstation/cloud whenever Holonet (USB dongle) is online; 3.1 G of
+   irreplaceable data currently lives on one device in an aircraft.
 10. **Disable `apt-daily*` timers** (or set them `Persistent=false` + a maintenance window):
     background apt during preflight/flight adds I/O and, with #2 unsolved, could even
     swap a kernel out from under the sensors.
