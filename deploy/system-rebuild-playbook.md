@@ -383,7 +383,7 @@ dhcp-host=f8:b1:dd:97:60:81,192.168.10.230,iPad-Mini
 
 `/etc/caddy/Caddyfile` (canonical copy + full README in repo `deploy/caddy/`):
 ```
-https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1 {
+https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1, https://kf-pi.mammut-alnitak.ts.net {
 	tls internal
 	# kingfisher binds 127.0.0.1:8080 and enforces the AP trusted-device allowlist
 	# itself; Caddy terminates TLS and passes the unspoofable real client IP.
@@ -391,7 +391,7 @@ https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, h
 		header_up X-Real-Client-IP {remote_host}
 	}
 }
-http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1 {
+http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1, http://kf-pi.mammut-alnitak.ts.net {
 	redir https://{host}{uri} permanent
 }
 ```
@@ -400,6 +400,7 @@ new root cert on the tablets (see `deploy/caddy/README.md`; `sudo caddy trust` l
 curl over https). `192.168.86.151` is the USB dongle home-LAN address, reserved by
 dongle MAC `00:22:f4:d9:35:b6` — DHCP-reserve it on the home router so it stays put;
 mDNS (`kf-pi.lan`, `kf-pi.local`) also works and doesn't depend on the lease.
+Tailscale MagicDNS is `kf-pi.mammut-alnitak.ts.net`.
 `kingfisher.lan` and `kingfisher` stay in the site list for a few weeks.
 
 ## Phase 12 — kingfisher app

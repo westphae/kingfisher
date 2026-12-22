@@ -134,5 +134,6 @@ The `Caddyfile` lists `192.168.86.151`, the USB dongle home-LAN address, as a
 DHCP-reserved on the home router by the dongle MAC `00:22:f4:d9:35:b6`, so it
 stays put; if it ever changes, update only the two site-address lists. mDNS
 names (`kf-pi.lan`, `kf-pi`, `kf-pi.local`) are also served and don't depend on
-the lease. Legacy `kingfisher.lan` and `kingfisher` stay on the site list for a
+the lease. Tailscale MagicDNS `kf-pi.mammut-alnitak.ts.net` is on both site
+lists. Legacy `kingfisher.lan` and `kingfisher` stay on the site list for a
 few weeks.

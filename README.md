@@ -176,12 +176,12 @@ stay for a few weeks so old bookmarks keep working. Adjust the list if you
 build another host:
 
 ```caddyfile
-https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1 {
+https://kf-pi.lan, https://kf-pi, https://kf-pi.local, https://kingfisher.lan, https://kingfisher, https://192.168.10.1, https://192.168.86.151, https://127.0.0.1, https://kf-pi.mammut-alnitak.ts.net {
     tls internal
     reverse_proxy localhost:8080
 }
 
-http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1 {
+http://kf-pi.lan, http://kf-pi, http://kf-pi.local, http://kingfisher.lan, http://kingfisher, http://192.168.10.1, http://192.168.86.151, http://127.0.0.1, http://kf-pi.mammut-alnitak.ts.net {
     redir https://{host}{uri} permanent
 }
 ```
