@@ -5,35 +5,32 @@
 #  Printer: AnkerMake M5C / PETG.  Fasteners: M2.5 heat-set inserts + screws
 #  (bay/lid); the Pi stack mounts on its own metal standoffs (see below).
 #
+#  v5 (2026-12-26): Geekworm X1200 UPS abandoned. Same tray + hood as v4,
+#     shorter by the UPS, 18650s, and pogo spacers. Pi 5 sits on 16 mm F-F
+#     standoffs; USB-C power goes straight into the Pi. X1200 charge window,
+#     button recess, and LED openings are gone.
+#
 #  v4 (tray + hood):
 #   - base is a plate: stack pads, bay pedestals, and a short right bulkhead
 #     under the Ethernet/USB shells (SMA bulkhead in that same wall)
 #   - bulkhead runs from the Ethernet front face to the same inset at the rear
 #   - hood carries the lid, the front/back/left walls, right corner legs, and
-#     the band above the ports. Pi USB-C is closed over (charge the X1200 only)
+#     the band above the ports.
 #   - hood screws: four M2.5x10 countersunk from the bottom into short corner
 #     bosses (inserts) on the hood. All four bosses are backed by full-height walls
 #   - right-wall lip is a half-lap on the three free edges of the bulkhead
 #
-#  v3 changes from v2 (measured hardware: ../x1200_m2hat_stack.md):
-#   - Geekworm X1200 UPS added UNDER the Pi (18650s facing down), official
-#     M.2 HAT+ ABOVE it (16 mm standoffs, over the active cooler), IDC ribbon
-#     connector on extended GPIO pins above the HAT (RIBBON_ON_TOP)
+#  v3 changes from v2:
+#   - official M.2 HAT+ ABOVE the Pi (16 mm standoffs, over the active cooler),
+#     IDC ribbon connector on extended GPIO pins above the HAT (RIBBON_ON_TOP)
 #   - explicit Z-stack: every deck height derives from the stack parameters;
 #     wall cutouts (USB-C, I/O window) follow the Pi deck automatically
-#   - stack mounts via 4x M2.5 M-F standoffs threaded into the X1200's
-#     threaded bosses from below; case screws come UP through the floor into
-#     the standoffs' female ends (counterbored flush -> bottom stays flat for
-#     Dual-Lock). No heat-set inserts for the stack; bay/lid keep theirs.
+#   - case screws come UP through the floor into the standoffs' female ends
+#     (counterbored flush -> bottom stays flat for Dual-Lock). No heat-set
+#     inserts for the stack; bay/lid keep theirs.
 #   - CLR_L 1.0 -> 6.0: PCIe FPC ribbon bulges ~5 mm past the HAT's left edge
-#     (also clears the Pi power button and the X1200 button overhang)
 #   - microSD L-access removed (NVMe boot; SD is vestigial)
-#   - new front-wall cutout for the X1200 USB-C charge input, with an interior
-#     pilaster so the plug seats ~flush; new left-wall X1200 power-button
-#     finger recess and LED openings; left exhaust slots moved up to cooler
-#     level in two groups flanking the FPC keep-out
-#   - the X1200's two BACK-edge LEDs face the GPS bay interior: no wall to
-#     pipe them through; the left bank carries the same status -> skipped
+#   - left exhaust slots at cooler level in two groups flanking the FPC keep-out
 #
 #  v2 changes from first print feedback:
 #   - tighter clearances below & around (cooling proven to be fine)
@@ -59,10 +56,9 @@ LAP_CLEAR   = 0.3       # fit gap on the bulkhead lip
 LAP_X_GAP   = 0.15      # thickness-direction gap so the two tongues don't bind
 CSK_D       = 5.2       # M2.5 90° countersunk head, slightly oversize
 
-# clearances around the Pi/X1200/HAT footprint (they share the 85x56 outline)
+# clearances around the Pi/HAT footprint (they share the 85x56 outline)
 CLR_L       = 6.0       # left (-X): PCIe FPC ribbon bulges FPC_BULGE past the HAT
-                        # edge; also covers the Pi power button (~3 mm) and the
-                        # X1200 button (2.7 mm, gets a wall recess below)
+                        # edge
 CLR_F       = 4.3       # front (-Y) gap. Set so the hood's front corner bosses clear
                         # the board edge: POST_OFF + BOSS_D/2 + 0.3 (the bosses
                         # slide down those corners when the hood goes on)
@@ -72,21 +68,15 @@ BAY_GAP     = 4.0       # gap between the stack and the GPS/IMU bay
 BACK_CLR    = 6.0       # behind GPS, for the two rear posts
 
 # --- the Pi stack (Z), floor -> lid.  All decks DERIVE from these. ----------
-# Mounting (see ../x1200_m2hat_stack.md): the four corner holes serve the
-# WHOLE tower (case standoff / X1200 post / Pi / HAT spacer / HAT), so each
-# corner is one M2.5x30 bolt from the HAT top: HAT 1.6 + spacer 15.8 + Pi 1.6
-# + X1200 barrel 6.1 = 25.1 to exit the barrel, ~4.9 into a 20 mm F-F case
-# standoff below (through-threaded or >=6 mm/end). The barrel threads are
-# captured mid-column, not load-bearing. M2.5x8 case screws enter the
-# standoff bottoms through the counterbored floor (tips clear by ~9.4).
-# (M-F standoffs and shorter bolts DON'T work: the ~6 mm barrel can't serve
-# two fasteners, and 20/25 mm bolts leave 1/0 mm of usable engagement.)
+# Mounting (see ../m2hat_stack.md): the four corner holes serve the WHOLE
+# tower (case standoff / Pi / HAT spacer / HAT), so each corner is one
+# M2.5x25 bolt from the HAT top: HAT 1.6 + spacer 15.8 + Pi 1.6 = 19.0 to
+# the Pi underside, ~6.0 mm into a 16 mm F-F case standoff (through-threaded
+# or >=6 mm/end). M2.5x8 case screws enter the standoff bottoms through the
+# counterbored floor (tips clear by ~4.3 mm). 16 mm also keeps the port sill
+# above the SMA hole in the right bulkhead.
 PAD_H, PAD_D    = 2.0, 11.0  # raised floor pads the standoffs sit on
-UPS_STANDOFF_H  = 20.0  # M-F standoff below the X1200 (18.6 works; 20 is the
-                        # common size and floats the cells 1.5 mm higher)
-UPS_UNDERSIDE   = 18.5  # X1200 PCB bottom -> 18650 holder/cell bottom (cells DOWN)
-UPS_PCB_T       = 1.6
-POGO_SPACER_H   = 4.5   # kit spacer X1200->Pi: sets pogo-pin engagement
+PI_STANDOFF_H   = 16.0  # F-F standoff below the Pi 5
 PI_PCB_T        = 1.6
 COOLER_L, COOLER_W, COOLER_H = 63.5, 42.5, 14.0
 HAT_STANDOFF_H  = 16.0  # official M.2 HAT+ standoffs (clears the active cooler)
@@ -120,36 +110,19 @@ SCREW_RELIEF_FLOOR = 1.0   # min plastic left at the far end
 BOSS_D      = 6.0       # boss OD around an insert; lean but wall-fused (see v2)
 POST_OFF    = 1.0       # hood corner-boss centre, in from the corner
 
-# Raspberry Pi 5 (the X1200 and the mount-hole pattern share this outline)
+# Raspberry Pi 5 (mount-hole pattern on the 85x56 outline)
 PI_L, PI_W  = 85.0, 56.0
 PI_HOLE_INSET, PI_HOLE_DX, PI_HOLE_DY = 3.5, 58.0, 49.0
 USBC_X      = 11.2      # Pi USB-C centre from the left board edge
+USBC_H      = 3.2       # USB-C shell height above the PCB top (RP-008347-DS)
+USBC_WIN_W, USBC_WIN_H = 13.0, 9.0  # window passes the plug OVERMOLD so the
+                        # plug fully seats on the recessed connector ("flush")
 
 # I/O (+X short) edge connector layout, from the RPi5 mechanical drawing:
 #   Ethernet ~1.0..19.4, USB3 ~22.4..35.8, USB2 ~40.3..53.7 (from front corner)
 ETH_FROM_PI        = 1.0
 USB2_BACK_FROM_PI  = 53.7
 IO_WIN_H           = 18.0  # covers the ~16 mm connector stack above the PCB bottom
-
-# X1200 front USB-C charge input (5 V / 5 A; on the PCB TOP side)
-UPSC_FROM_LEFT = 52.5   # connector centre from the left board edge (=85-32.5)
-UPSC_W, UPSC_H = 8.8, 3.1
-UPSC_WIN_W, UPSC_WIN_H = 13.0, 7.0  # window passes the plug OVERMOLD so the
-                        # plug fully seats on the recessed connector ("flush")
-
-# X1200 left-edge power button (momentary, mirrors the Pi's; auto power-on)
-BTN_FROM_BACK = 14.0    # button centre from the X1200 back edge
-BTN_DROP      = 4.0     # button centre sits this far BELOW the X1200 PCB bottom
-BTN_OVERHANG  = 2.7     # button protrudes past the board edge (lives in CLR_L)
-BTN_HOLE_D    = 17.0    # finger hole; button ends up recessed ~6 mm from the
-                        # outer face -> can't be pressed inadvertently
-
-# X1200 left-edge status LEDs (top side): 13-wide bank centred on the face
-# (25/50/75/100% + power) plus a charge LED 10.0 from the front corner
-LED_SLOT_W, LED_SLOT_H = 14.0, 3.0   # slot over the bank (fill w/ clear epoxy
-                                     # or press a strip light pipe)
-CHG_LED_FROM_FRONT = 10.0
-LED_HOLE_D  = 3.2                    # press-fit for a 3 mm light pipe
 
 # PCIe FPC ribbon Pi->HAT: left side, centred on the edge
 FPC_BULGE = 5.0         # sticks out this far past the HAT's left edge
@@ -206,9 +179,7 @@ OLED_CSK_H = (CSK_D - OLED_BOLT_D) / 2.0     # 90° head, same CSK_D as the hood
 
 # ----------------------------------------------------------------------------- DERIVED
 # The Z-stack, floor -> lid. PI_DECK_Z (Pi PCB top) is the master deck height.
-UPS_BOT_Z    = WALL + PAD_H + UPS_STANDOFF_H
-UPS_TOP_Z    = UPS_BOT_Z + UPS_PCB_T
-PI_BOT_Z     = UPS_TOP_Z + POGO_SPACER_H
+PI_BOT_Z     = WALL + PAD_H + PI_STANDOFF_H
 PI_DECK_Z    = PI_BOT_Z + PI_PCB_T
 COOLER_TOP_Z = PI_DECK_Z + COOLER_H
 HAT_BOT_Z    = PI_DECK_Z + HAT_STANDOFF_H
@@ -220,6 +191,9 @@ INT_Y = CLR_F + PI_W + BAY_GAP + GPS_W + BACK_CLR
 OX, OY = 2*WALL + INT_X, 2*WALL + INT_Y
 OZ     = STACK_TOP_Z + STACK_HEADROOM
 WALL_H = OZ - WALL                     # interior wall height (reference)
+# AnkerMake M5C: 220 x 220 x 250 mm. Hood prints lid-down, so Z is OZ+LID_T.
+assert OX <= 220.0 and OY <= 220.0 and (OZ + LID_T) <= 250.0, \
+    "case exceeds AnkerMake M5C build volume"
 
 def io(x, y): return (WALL + x, WALL + y)
 
@@ -234,11 +208,16 @@ lid_posts = [io(POST_OFF, POST_OFF), io(INT_X-POST_OFF, POST_OFF),
 # stack guards. The assembled stack drops straight in from the top, so the
 # posts only need HORIZONTAL clearance to the 85x56 outline (the HAT pokes
 # 0.25 past it in Y; the FPC bulge is on the left, away from the posts).
-assert PAD_H + UPS_STANDOFF_H - UPS_UNDERSIDE >= 1.0, "18650 cells touch the floor"
+assert PI_STANDOFF_H >= 6.0, "Pi underside too close to the pads"
 assert WALL + PAD_H - BASE_CB_DEPTH >= 2.0, "counterbore leaves too little floor under the standoffs"
+# Through-bolt tips: M2.5x25 from the HAT top (measured 15.8 mm spacer) and
+# M2.5x8 from the floor must not meet inside the 16 mm standoff.
+_TOP_ENGAGE = 25.0 - (HAT_PCB_T + 15.8 + PI_PCB_T)
+_BOT_ENGAGE = 8.0 - (WALL + PAD_H - BASE_CB_DEPTH)
+assert _TOP_ENGAGE + _BOT_ENGAGE + 1.0 <= PI_STANDOFF_H, \
+    "HAT bolt and case screw collide inside the standoff"
 assert STACK_HEADROOM >= 2.0, "stack too close to the lid"
 assert CLR_L >= FPC_BULGE + 1.0, "FPC ribbon touches the left wall"
-assert CLR_L >= BTN_OVERHANG + 1.0, "X1200 button overhang fouls the left wall"
 # Hood-on: the front corner bosses slide down in front of the board. The
 # board edge has to clear the boss OD (this is what pins CLR_F).
 assert PIy0 >= WALL + POST_OFF + BOSS_D/2 + 0.25, \
@@ -248,22 +227,16 @@ assert PIy0 >= WALL + POST_OFF + BOSS_D/2 + 0.25, \
 FR_CONN_GAP = (PIy0 + ETH_FROM_PI) - io(0, POST_OFF)[1] - BOSS_D/2
 assert FR_CONN_GAP >= 1.0, f"front-right boss leaves {FR_CONN_GAP:.2f} mm before the Ethernet"
 
-# X1200 wall features (left wall unless noted)
-BTN_Y = PIy0 + PI_W - BTN_FROM_BACK
-BTN_Z = UPS_BOT_Z - BTN_DROP
-assert BTN_Z - BTN_HOLE_D/2 >= WALL + 1.0, "button finger hole cuts into the floor"
-LED_CY   = PIy0 + PI_W/2                 # bank centred on the left face
-LED_Z0   = UPS_TOP_Z - 0.2               # slot bottom, just below the top-side LEDs
-CHG_Y    = PIy0 + CHG_LED_FROM_FRONT
-CHG_CZ   = UPS_TOP_Z + 1.0
-UPSC_X   = PIx0 + UPSC_FROM_LEFT
-UPSC_CZ  = UPS_TOP_Z + UPSC_H/2
+# Pi USB-C on the front edge; FPC keep-out stays centred on the left face.
+USBC_CX  = PIx0 + USBC_X
+USBC_CZ  = PI_DECK_Z + USBC_H/2
+FPC_CY   = PIy0 + PI_W/2
 
 # left-wall exhaust slots at cooler level, two groups flanking the FPC keep-out
 VENT_Z0 = PI_DECK_Z + 0.8
 VENT_H  = COOLER_H - 0.8                 # slots end at the cooler top
 vent_ys = [PIy0 + o for o in (5.5, 13.0, 20.5, 35.5, 43.0, 50.5)]
-FPC_KEEP = (LED_CY - FPC_W/2 - 1.5, LED_CY + FPC_W/2 + 1.5)
+FPC_KEEP = (FPC_CY - FPC_W/2 - 1.5, FPC_CY + FPC_W/2 + 1.5)
 for _vy in vent_ys:
     assert _vy + SLOT_W/2 <= FPC_KEEP[0] or _vy - SLOT_W/2 >= FPC_KEEP[1], \
         f"vent slot at y={_vy:.1f} chafes the FPC ribbon"
@@ -334,6 +307,7 @@ assert IMUx0 + IMU_L <= OX - WALL - 1.0, "IMU overruns the right wall"
 SMA_Y = GPSy0 + GPS_W - 11.18              # jack sits 11.18 mm from the GPS back edge
 SMA_Z = WALL + 5.0
 assert SMA_Z - SMA_D/2 >= WALL + 1.4, "SMA hole too low: <1.4 mm wall below it"
+assert PI_BOT_Z - (SMA_Z + SMA_D/2) >= 1.4, "sill does not leave wall above the SMA hole"
 assert SMA_Y - WALL > (IMUy0 - WALL) + IMU_W + 3, "SMA bulkhead not clear behind the IMU"
 
 # Right bulkhead on the plate: Ethernet front face, same inset at the rear,
@@ -510,29 +484,27 @@ def _right_side():
     s = _u(s, slab(X_HOOD_T, AFT_WALL_Y, z_outer, X_OUT, y_rear_tongue + 0.2, PORT_TOP + 0.2))
     return s
 
-def _charge_port(hood):
-    """X1200 USB-C only. The Pi USB-C stays closed: that port back-powers the Pi."""
+def _pi_usbc_port(hood):
+    """Pi 5 USB-C power. Pilaster brings the hood to 0.3 mm off the board."""
     y_face = WALL + CLR_F - 0.3
     pil_y0 = WALL - 0.4
-    # v3 grew this block from the floor because it was part of the base and
-    # fused with the standoff pads. On the hood it has to clear those pads
-    # (front-right pad reaches x≈65, y≈5.3, z=5).
-    pil_z0 = WALL + PAD_H + 0.4
-    hood = _u(hood, slab(UPSC_X - (UPSC_WIN_W + 4)/2, pil_y0, pil_z0,
-                         UPSC_X + (UPSC_WIN_W + 4)/2, y_face, UPSC_CZ + 6.0))
-    z0 = UPSC_CZ - UPSC_WIN_H/2
+    # Front-left pad reaches x≈18, y≈5.3, z=5. Keep the pilaster above it.
+    pil_z0 = max(WALL + PAD_H + 0.4, USBC_CZ - USBC_WIN_H/2 - 2.0)
+    hood = _u(hood, slab(USBC_CX - (USBC_WIN_W + 4)/2, pil_y0, pil_z0,
+                         USBC_CX + (USBC_WIN_W + 4)/2, y_face, USBC_CZ + USBC_WIN_H/2 + 2.0))
+    z0 = USBC_CZ - USBC_WIN_H/2
     hood = hood.cut(cq.Workplane("XY")
-                    .box(UPSC_WIN_W, 2*(WALL + CLR_F), UPSC_WIN_H, centered=(True, True, False))
-                    .translate((UPSC_X, WALL, z0)))
-    # Outer lead-in, same as the v3 mouth.
+                    .box(USBC_WIN_W, 2*(WALL + CLR_F), USBC_WIN_H, centered=(True, True, False))
+                    .translate((USBC_CX, WALL, z0)))
+    # Outer lead-in so a USB-C overmold can seat.
     hood = hood.cut(cq.Workplane("XY")
-                    .box(UPSC_WIN_W + 3, 2.4, UPSC_WIN_H + 3, centered=(True, True, False))
-                    .translate((UPSC_X, 0.0, UPSC_CZ - (UPSC_WIN_H + 3)/2)))
+                    .box(USBC_WIN_W + 3, 2.4, USBC_WIN_H + 3, centered=(True, True, False))
+                    .translate((USBC_CX, 0.0, USBC_CZ - (USBC_WIN_H + 3)/2)))
     # Sill chamfer so the frame can slide down past the jack.
-    x0 = UPSC_X - (UPSC_WIN_W + 6)/2
+    x0 = USBC_CX - (USBC_WIN_W + 6)/2
     cham = (cq.Workplane("YZ").workplane(offset=x0)
             .moveTo(y_face, z0).lineTo(y_face - 1.6, z0).lineTo(y_face, z0 - 1.6)
-            .close().extrude(UPSC_WIN_W + 6))
+            .close().extrude(USBC_WIN_W + 6))
     return hood.cut(cham)
 
 def build_lid():
@@ -544,15 +516,9 @@ def build_lid():
     lid = _u(lid, _right_side())
     lid = _u(lid, _wall_skirts())
     lid = _u(lid, _corner_bosses())
-    lid = _charge_port(lid)
+    lid = _pi_usbc_port(lid)
 
-    # Power button, LEDs, cooler exhaust — left wall, same places as v3.
-    lid = lid.cut(cq.Workplane("YZ").workplane(offset=-1).center(BTN_Y, BTN_Z)
-                  .circle(BTN_HOLE_D/2).extrude(WALL + 2))
-    lid = lid.cut(cq.Workplane("XY").box(WALL*3, LED_SLOT_W, LED_SLOT_H, centered=(True, True, False))
-                  .translate((0, LED_CY, LED_Z0)))
-    lid = lid.cut(cq.Workplane("YZ").workplane(offset=-1).center(CHG_Y, CHG_CZ)
-                  .circle(LED_HOLE_D/2).extrude(WALL + 2))
+    # Cooler exhaust — left wall, two groups flanking the FPC keep-out.
     slot = cq.Workplane("XY").box(WALL*3, SLOT_W, VENT_H, centered=(True, True, False))
     for y in vent_ys:
         lid = lid.cut(slot.translate((0, y, VENT_Z0)))
@@ -614,7 +580,7 @@ def _png_rgb(path, rows):
                 + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 def write_lid_qc_png(path):
-    """Top view of the v4 tray/hood split. A new filename per shape revision."""
+    """Top view of the tray/hood split. A new filename per shape revision."""
     scale = 4  # px / mm
     w, h = int(OX * scale) + 1, int(OY * scale) + 1
     bg, wall, cut, win, btn = (40, 44, 52), (180, 186, 196), (20, 22, 26), (220, 230, 255), (240, 180, 80)
@@ -643,7 +609,7 @@ def write_lid_qc_png(path):
     fill_rect(0, 0, OX, OY, wall)
     fill_rect(X_IN, BULK_FRONT, X_OUT, BULK_BACK, bulk)
     fill_rect(X_IN, HOOD_TONGUE_Y, X_OUT, AFT_WALL_Y, cut)   # port mouth
-    fill_rect(UPSC_X - UPSC_WIN_W/2, 0, UPSC_X + UPSC_WIN_W/2, WALL, cut)
+    fill_rect(USBC_CX - USBC_WIN_W/2, 0, USBC_CX + USBC_WIN_W/2, WALL, cut)
     n = int(INTAKE_R / INTAKE_PITCH) + 1
     for i in range(-n, n + 1):
         for j in range(-n, n + 1):
@@ -708,13 +674,18 @@ def audit(base, hood):
     need(hs, (*deck_xy, OZ + LID_T - 0.3), True, "O7 lid deck is missing beside the window")
     need(hs, (OX / 2.0, WALL + 8.0, z_above), False, "O7 something stands above the lid face")
 
-    # y=35 sits between the exhaust slots and clear of the button hole.
+    # y=35 sits between the exhaust slots.
     need(bs, (WALL/2, 35, 20), False, "H1 plate grew a left wall")
     need(hs, (WALL/2, 35, 20), True, "H1 hood is missing the left wall")
-    need(hs, (PIx0 + USBC_X, WALL/2, PI_BOT_Z + 4), True, "H2 Pi USB-C is open")
-    need(hs, (UPSC_X, WALL/2, UPSC_CZ), False, "H3 X1200 charge port is closed")
-    # Front-right standoff pad occupies this point. The charge-port frame must not.
-    need(hs, (68.0, 6.2, 4.0), False, "H8 charge-port frame hits a standoff pad")
+    need(hs, (USBC_CX, WALL/2, USBC_CZ), False, "H2 Pi USB-C is closed")
+    need(hs, (USBC_CX, WALL + 1.5, USBC_CZ), False, "H2 Pi USB-C pilaster is closed")
+    # Front-left standoff pad occupies this point. The USB-C pilaster must not.
+    need(hs, (12.5, 6.2, 4.0), False, "H8 USB-C pilaster hits a standoff pad")
+    # Former X1200 openings stay closed: charge window, button, LED slot.
+    need(hs, (PIx0 + 52.5, WALL/2, PI_BOT_Z + 4), True, "H3 leftover X1200 charge window")
+    need(hs, (WALL/2, PIy0 + PI_W - 14.0, max(WALL + 2.0, PI_BOT_Z - 4.0)), True,
+         "H3 leftover X1200 button hole")
+    need(hs, (WALL/2, FPC_CY, WALL + 5.0), True, "H3 leftover X1200 LED slot")
     y_port = (BULK_FRONT + USB_BACK) / 2
     need(bs, (OX - WALL/2, y_port, PI_BOT_Z - 2), True, "H4 no sill under the ports")
     need(bs, (OX - WALL/2, y_port, PI_BOT_Z + 4), False, "H4 sill rises into the ports")
@@ -784,19 +755,21 @@ if __name__ == "__main__":
     asm.add(lid,  name="lid",  color=cq.Color(0.75,0.78,0.82))
     asm.save("case_assembly.step")
 
-    write_lid_qc_png("case_v4_oled_win_20261023.png")
+    write_lid_qc_png("case_v5_usbc_20261226.png")
 
     print(f"Outer footprint : {OX:.1f} x {OY:.1f} x {OZ+LID_T:.1f} mm (flat lid, no visor)")
     print(f"Bulkhead Y {BULK_FRONT:.1f}..{BULK_BACK:.1f}, sill Z {PI_BOT_Z:.1f}; "
           f"vertical lip {HOOD_TONGUE_Y - LAP_BASE_Y0:.2f} mm")
-    print(f"Z-stack: X1200 bottom {UPS_BOT_Z:.1f} | Pi deck {PI_DECK_Z:.1f} | "
-          f"cooler top {COOLER_TOP_Z:.1f} | HAT top {HAT_TOP_Z:.1f} | "
-          f"stack top {STACK_TOP_Z:.1f} | lid underside {OZ:.1f}")
+    print(f"Z-stack: pad top {WALL+PAD_H:.1f} | Pi bottom {PI_BOT_Z:.1f} | "
+          f"Pi deck {PI_DECK_Z:.1f} | cooler top {COOLER_TOP_Z:.1f} | "
+          f"HAT top {HAT_TOP_Z:.1f} | stack top {STACK_TOP_Z:.1f} | lid underside {OZ:.1f}")
+    print(f"Pi USB-C window {USBC_WIN_W:.1f}x{USBC_WIN_H:.1f} @ "
+          f"({USBC_CX:.1f},{USBC_CZ:.1f})")
     print(f"OLED window {oled_win_x:.2f}x{oled_win_y:.2f} @ ({oled_cx:.1f},{oled_cy:.1f}); "
           f"pocket {oled_pocket_x:.2f}x{oled_pocket_y:.2f} deep {OLED_POCKET_D:.2f}; "
           f"button Ø{OLED_BTN_D:.1f} @ ({oled_btn_x:.1f},{oled_btn_y:.1f})")
     print(f"OLED ear bolts: 4× M2.5×8 countersunk, Ø{OLED_BOLT_D:.1f}, "
           f"nut under the ear (FR4 assumed {OLED_PCB_T:.1f} mm)")
-    print(f"Cell-to-floor clearance: {PAD_H + UPS_STANDOFF_H - UPS_UNDERSIDE:.1f} mm")
+    print(f"Pi underside clearance to pad top: {PI_STANDOFF_H:.1f} mm")
     print("Exported base/lid .step/.stl (+ assembly, QC PNG). "
           "Lid STL is the hood, print-oriented (lid on the bed, walls up).")
