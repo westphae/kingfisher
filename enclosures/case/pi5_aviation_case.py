@@ -3,12 +3,14 @@
 #  Raspberry Pi 5 aviation enclosure  (Stratux-style: Pi + GPS + IMU)
 #  Parametric model -> STEP (editable in Fusion) + STL (print-ready)
 #  Printer: AnkerMake M5C / PETG.  Fasteners: M2.5 heat-set inserts + screws
-#  (bay/lid); the Pi stack mounts on its own metal standoffs (see below).
+#  (Pi posts, bay pedestals, hood corner bosses).
 #
 #  v5 (2026-12-26): Geekworm X1200 UPS abandoned. Same tray + hood as v4,
-#     shorter by the UPS, 18650s, and pogo spacers. Pi 5 sits on 16 mm F-F
-#     standoffs; USB-C power goes straight into the Pi. X1200 charge window,
-#     button recess, and LED openings are gone.
+#     shorter by the UPS, 18650s, and pogo spacers. USB-C power goes straight
+#     into the Pi. X1200 charge window, button recess, and LED openings are gone.
+#     2026-12-27: Pi sits on printed posts with heat-set inserts (v2 scheme).
+#     Screws come down from the HAT. Lid screws are M2.5 pan heads in
+#     counterbores on the bottom of the plate.
 #
 #  v4 (tray + hood):
 #   - base is a plate: stack pads, bay pedestals, and a short right bulkhead
@@ -16,7 +18,7 @@
 #   - bulkhead runs from the Ethernet front face to the same inset at the rear
 #   - hood carries the lid, the front/back/left walls, right corner legs, and
 #     the band above the ports.
-#   - hood screws: four M2.5x10 countersunk from the bottom into short corner
+#   - hood screws: four M2.5 pan heads from the bottom into short corner
 #     bosses (inserts) on the hood. All four bosses are backed by full-height walls
 #   - right-wall lip is a half-lap on the three free edges of the bulkhead
 #
@@ -25,9 +27,7 @@
 #     IDC ribbon connector on extended GPIO pins above the HAT (RIBBON_ON_TOP)
 #   - explicit Z-stack: every deck height derives from the stack parameters;
 #     wall cutouts (USB-C, I/O window) follow the Pi deck automatically
-#   - case screws come UP through the floor into the standoffs' female ends
-#     (counterbored flush -> bottom stays flat for Dual-Lock). No heat-set
-#     inserts for the stack; bay/lid keep theirs.
+#   - Pi posts carry the same M2.5 heat-set inserts as the v2 case.
 #   - CLR_L 1.0 -> 6.0: PCIe FPC ribbon bulges ~5 mm past the HAT's left edge
 #   - microSD L-access removed (NVMe boot; SD is vestigial)
 #   - left exhaust slots at cooler level in two groups flanking the FPC keep-out
@@ -48,8 +48,10 @@ LID_T       = 4.0
 GROOVE_D    = 1.2       # depth into the 3 mm plate
 GROOVE_SIDE = 0.2       # skirt steps in from the outer face
 GROOVE_IN   = 0.4       # groove continues this far past the inner face
-CORNER_SKIP = 8.0       # groove stays clear of the corner countersinks
-HOOD_BOSS_H = 10.0      # corner-boss height above the plate (insert from below)
+CORNER_SKIP = 8.0       # groove stays clear of the corner counterbores
+HOOD_BOSS_H = 10.0      # corner-boss height above the lid-screw pads (insert from below)
+LID_PAD_H   = 2.0       # local pad so the pan-head counterbore leaves ≥2 mm of plate
+LID_PAD_D   = 6.0       # pad OD matches the hood boss; stays clear of the lip
 LAP_T       = 1.5       # half-wall lip thickness
 LAP_Z       = 2.0       # top-lip engagement, aft of the USB sockets
 LAP_CLEAR   = 0.3       # fit gap on the bulkhead lip
@@ -68,15 +70,13 @@ BAY_GAP     = 4.0       # gap between the stack and the GPS/IMU bay
 BACK_CLR    = 6.0       # behind GPS, for the two rear posts
 
 # --- the Pi stack (Z), floor -> lid.  All decks DERIVE from these. ----------
-# Mounting (see ../m2hat_stack.md): the four corner holes serve the WHOLE
-# tower (case standoff / Pi / HAT spacer / HAT), so each corner is one
-# M2.5x25 bolt from the HAT top: HAT 1.6 + spacer 15.8 + Pi 1.6 = 19.0 to
-# the Pi underside, ~6.0 mm into a 16 mm F-F case standoff (through-threaded
-# or >=6 mm/end). M2.5x8 case screws enter the standoff bottoms through the
-# counterbored floor (tips clear by ~4.3 mm). 16 mm also keeps the port sill
-# above the SMA hole in the right bulkhead.
-PAD_H, PAD_D    = 2.0, 11.0  # raised floor pads the standoffs sit on
-PI_STANDOFF_H   = 16.0  # F-F standoff below the Pi 5
+# Mounting (see ../m2hat_stack.md): printed posts with M2.5 heat-set inserts,
+# same insert family as the v2 case and the GPS/IMU pedestals. One M2.5x25
+# screw per corner comes down from the HAT top: HAT 1.6 + spacer 15.8 + Pi
+# 1.6 = 19.0 to the post top, then 6.0 mm into the insert and relief.
+# PI_POST_H=18 keeps the Pi underside at Z=21 so the USB-C window and port
+# sill stay where the printed v5 hood expects them.
+PI_POST_H       = 18.0  # printed post height above the floor top
 PI_PCB_T        = 1.6
 COOLER_L, COOLER_W, COOLER_H = 63.5, 42.5, 14.0
 HAT_STANDOFF_H  = 16.0  # official M.2 HAT+ standoffs (clears the active cooler)
@@ -89,14 +89,16 @@ RIBBON_ON_TOP   = True  # option A: IDC lives on the pins above the HAT.
 STACK_HEADROOM  = 2.5   # stack top -> lid underside (also absorbs the ~1 mm
                         # bench-vs-sum measurement disagreement)
 
-# base screws: M2.5x8 pan head, up through the floor into the standoffs.
-# Hood screws are M2.5x10 countersunk through the same clearance diameter.
+# Lid screws: M2.5 pan head (ISO 7045: dk 5.0, k 2.1), up through the plate
+# into the hood inserts. Flat-bottom counterbore, not a countersink.
 BASE_HOLE_D   = 2.8
-BASE_CB_D     = 5.6     # counterbore for the stack pan head (flush bottom, Dual-Lock)
-BASE_CB_DEPTH = 2.7
-CSK_H         = (CSK_D - BASE_HOLE_D) / 2   # 90° cone for the hood screws
+LID_CB_D      = 5.6     # pan-head counterbore, 0.6 over the 5.0 mm head
+LID_CB_DEPTH  = 2.3     # head 2.1 + 0.2 so the head sits flush or just below
 
-# --- M2.5 brass heat-set inserts (bay pedestals + lid posts only) -----------
+# --- M2.5 brass heat-set inserts (Pi posts, bay pedestals, hood bosses) -----
+# Same dimensions as the v2 hub case (KingfisherCase2.zip) and the current
+# GPS/IMU pedestals. No vendor SKU is named in that archive; the inputs are
+# the measured insert OD and length. Pilot 3.17 mm = 3.47 - 0.30 melt allowance.
 INSERT_OD   = 3.47      # insert outside diameter (knurled body), mm
 INSERT_LEN  = 3.98      # insert length = how deep it sits when pressed flush, mm
 MELT_ALLOWANCE   = 0.30 # pilot hole is OD minus this (PETG; confirm on a coupon)
@@ -175,11 +177,11 @@ OLED_FLANK_GAP = 18.0                        # PCB half-width → flanking exhau
 # case; Ø3.4 is clearance and the ear hole is the fit. Nut under the ear.
 OLED_BOLT_DX, OLED_BOLT_DY = 15.24, 15.875   # hole centres from the board centre
 OLED_BOLT_D = 3.4
-OLED_CSK_H = (CSK_D - OLED_BOLT_D) / 2.0     # 90° head, same CSK_D as the hood
+OLED_CSK_H = (CSK_D - OLED_BOLT_D) / 2.0     # 90° head on the OLED ear bolts
 
 # ----------------------------------------------------------------------------- DERIVED
 # The Z-stack, floor -> lid. PI_DECK_Z (Pi PCB top) is the master deck height.
-PI_BOT_Z     = WALL + PAD_H + PI_STANDOFF_H
+PI_BOT_Z     = WALL + PI_POST_H
 PI_DECK_Z    = PI_BOT_Z + PI_PCB_T
 COOLER_TOP_Z = PI_DECK_Z + COOLER_H
 HAT_BOT_Z    = PI_DECK_Z + HAT_STANDOFF_H
@@ -208,14 +210,20 @@ lid_posts = [io(POST_OFF, POST_OFF), io(INT_X-POST_OFF, POST_OFF),
 # stack guards. The assembled stack drops straight in from the top, so the
 # posts only need HORIZONTAL clearance to the 85x56 outline (the HAT pokes
 # 0.25 past it in Y; the FPC bulge is on the left, away from the posts).
-assert PI_STANDOFF_H >= 6.0, "Pi underside too close to the pads"
-assert WALL + PAD_H - BASE_CB_DEPTH >= 2.0, "counterbore leaves too little floor under the standoffs"
-# Through-bolt tips: M2.5x25 from the HAT top (measured 15.8 mm spacer) and
-# M2.5x8 from the floor must not meet inside the 16 mm standoff.
-_TOP_ENGAGE = 25.0 - (HAT_PCB_T + 15.8 + PI_PCB_T)
-_BOT_ENGAGE = 8.0 - (WALL + PAD_H - BASE_CB_DEPTH)
-assert _TOP_ENGAGE + _BOT_ENGAGE + 1.0 <= PI_STANDOFF_H, \
-    "HAT bolt and case screw collide inside the standoff"
+assert PI_POST_H >= INS_DEPTH + 2.0, "Pi post too short for the heat-set insert"
+assert WALL + LID_PAD_H - LID_CB_DEPTH >= 2.0, \
+    "lid-screw counterbore leaves too little plate"
+# M2.5x25 from the HAT top (measured 15.8 mm spacer) must reach the insert
+# and stay inside the relief.
+_HAT_SCREW_PAST_PI = 25.0 - (HAT_PCB_T + 15.8 + PI_PCB_T)
+assert _HAT_SCREW_PAST_PI >= INSERT_LEN, "HAT screw does not fill the Pi-post insert"
+assert _HAT_SCREW_PAST_PI <= INS_DEPTH + SCREW_RELIEF_EXTRA - 0.5, \
+    "HAT screw bottoms out in the Pi post"
+# M2.5x8 pan lid screw: through the remaining plate+pad, then into the insert.
+_LID_SCREW_ENGAGE = 8.0 - (WALL + LID_PAD_H - LID_CB_DEPTH)
+assert _LID_SCREW_ENGAGE >= INSERT_LEN - 0.2, "lid screw does not fill the hood insert"
+assert _LID_SCREW_ENGAGE <= HOOD_BOSS_H - SCREW_RELIEF_FLOOR, \
+    "lid screw bottoms out in the hood boss"
 assert STACK_HEADROOM >= 2.0, "stack too close to the lid"
 assert CLR_L >= FPC_BULGE + 1.0, "FPC ribbon touches the left wall"
 # Hood-on: the front corner bosses slide down in front of the board. The
@@ -319,6 +327,8 @@ USB_BACK   = PIy0 + USB2_BACK_FROM_PI
 PORT_TOP   = PI_BOT_Z + IO_WIN_H
 AFT_WALL_Y = USB_BACK + LAP_CLEAR                # hood wall comes down to the sill here
 assert BULK_FRONT - BOSS_REACH >= 1.0, "no room for the corner leg behind the boss"
+assert POST_OFF + LID_PAD_D/2 <= CORNER_SKIP, "lid-screw pad runs into the plate groove"
+assert LID_PAD_D/2 + 0.3 <= POST_OFF + WALL, "lid-screw pad overhangs the outer corner"
 # tongues: base inner tongue starts just past the boss; hood outer tongue
 # stops just short of the Ethernet face. They overlap in Y, split in X.
 LAP_BASE_Y0 = BOSS_REACH + LAP_CLEAR
@@ -395,7 +405,7 @@ def build_base():
     b = slab(0, 0, 0, OX, OY, WALL)
 
     # Perimeter groove the hood skirts drop into. Stopped short of the
-    # corners so it doesn't break into the countersinks.
+    # corners so it doesn't break into the lid-screw counterbores.
     b = b.cut(slab(0, CORNER_SKIP, WALL - GROOVE_D,
                    WALL + GROOVE_IN, OY - CORNER_SKIP, WALL + 0.2))
     b = b.cut(slab(CORNER_SKIP, 0, WALL - GROOVE_D,
@@ -413,28 +423,23 @@ def build_base():
     b = b.cut(slab(X_SPLIT, AFT_WALL_Y, PI_BOT_Z - LAP_Z,
                    X_OUT, BULK_BACK, PI_BOT_Z + 0.5))
 
-    b = _u(b, boss(pi_holes, WALL + PAD_H, with_insert=False, d=PAD_D))
+    # Pi posts: v2 insert pillars, tall enough to keep the Pi at Z=21.
+    b = _u(b, boss(pi_holes, PI_BOT_Z))
     b = _u(b, boss(gps_holes, WALL + GPS_PED_H))
     b = _u(b, boss(imu_holes, WALL + IMU_PED_H))
     b = _u(b, boss(imu_nubs,  WALL + IMU_PED_H, with_insert=False, d=4.0))
+    # Local pads under the lid screws so the pan-head counterbore leaves plate.
+    b = _u(b, boss(lid_posts, WALL + LID_PAD_H, with_insert=False, d=LID_PAD_D))
 
     if INSTALL_CLIPS:
         for (cx, cy, ax) in cable_clips:
             b = _u(b, cable_clip(cx, cy, ax))
 
-    # Stack screws, pan heads, counterbored flush for Dual-Lock.
-    b = b.cut(cq.Workplane("XY").workplane(offset=-1).pushPoints(pi_holes)
-              .circle(BASE_HOLE_D/2).extrude(WALL + PAD_H + 2))
-    b = b.cut(cq.Workplane("XY").workplane(offset=-1).pushPoints(pi_holes)
-              .circle(BASE_CB_D/2).extrude(1 + BASE_CB_DEPTH))
-
-    # Hood screws: M2.5x10 countersunk, up into the corner bosses.
+    # Hood screws: M2.5 pan heads, counterbored flush from below.
     b = b.cut(cq.Workplane("XY").workplane(offset=-0.1).pushPoints(lid_posts)
-              .circle(BASE_HOLE_D/2).extrude(WALL + 0.2))
-    for px, py in lid_posts:
-        cone = cq.Solid.makeCone(CSK_D/2, BASE_HOLE_D/2, CSK_H + 0.05,
-                                 cq.Vector(px, py, -0.05), cq.Vector(0, 0, 1))
-        b = b.cut(cq.Workplane("XY").newObject([cone]))
+              .circle(BASE_HOLE_D/2).extrude(WALL + LID_PAD_H + 0.3))
+    b = b.cut(cq.Workplane("XY").workplane(offset=-0.1).pushPoints(lid_posts)
+              .circle(LID_CB_D/2).extrude(LID_CB_DEPTH + 0.1))
 
     # SMA bulkhead, in line with the GPS jack.
     b = b.cut(cq.Workplane("YZ").workplane(offset=OX - WALL*1.5).center(SMA_Y, SMA_Z)
@@ -445,14 +450,15 @@ def build_base():
 def _corner_bosses():
     """Short insert bosses, open at the bottom. The screw comes up from the plate."""
     s = None
+    z0 = WALL + LID_PAD_H
     for px, py in lid_posts:
-        s = _u(s, cq.Workplane("XY").workplane(offset=WALL).center(px, py)
+        s = _u(s, cq.Workplane("XY").workplane(offset=z0).center(px, py)
                  .circle(BOSS_D/2).extrude(HOOD_BOSS_H))
-    s = s.cut(cq.Workplane("XY").workplane(offset=WALL - 0.1).pushPoints(lid_posts)
+    s = s.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).pushPoints(lid_posts)
               .circle(INS_HOLE_D/2).extrude(INS_DEPTH + 0.1))
     relief = min(INS_DEPTH + SCREW_RELIEF_EXTRA, HOOD_BOSS_H - SCREW_RELIEF_FLOOR)
     if relief > INS_DEPTH:
-        s = s.cut(cq.Workplane("XY").workplane(offset=WALL - 0.1).pushPoints(lid_posts)
+        s = s.cut(cq.Workplane("XY").workplane(offset=z0 - 0.1).pushPoints(lid_posts)
                   .circle(SCREW_RELIEF_D/2).extrude(relief + 0.1))
     return s
 
@@ -488,8 +494,9 @@ def _pi_usbc_port(hood):
     """Pi 5 USB-C power. Pilaster brings the hood to 0.3 mm off the board."""
     y_face = WALL + CLR_F - 0.3
     pil_y0 = WALL - 0.4
-    # Front-left pad reaches x≈18, y≈5.3, z=5. Keep the pilaster above it.
-    pil_z0 = max(WALL + PAD_H + 0.4, USBC_CZ - USBC_WIN_H/2 - 2.0)
+    # Front-left Pi post is inboard of this pilaster. Keep the window sill
+    # 2 mm below the USB-C opening so the plug can seat.
+    pil_z0 = USBC_CZ - USBC_WIN_H/2 - 2.0
     hood = _u(hood, slab(USBC_CX - (USBC_WIN_W + 4)/2, pil_y0, pil_z0,
                          USBC_CX + (USBC_WIN_W + 4)/2, y_face, USBC_CZ + USBC_WIN_H/2 + 2.0))
     z0 = USBC_CZ - USBC_WIN_H/2
@@ -516,6 +523,10 @@ def build_lid():
     lid = _u(lid, _right_side())
     lid = _u(lid, _wall_skirts())
     lid = _u(lid, _corner_bosses())
+    # Plate pads rise 2 mm into the corner walls. Pocket them so the hood
+    # can sit down; the insert bosses start on the pad tops.
+    lid = lid.cut(cq.Workplane("XY").workplane(offset=WALL - 0.1).pushPoints(lid_posts)
+                  .circle(LID_PAD_D/2 + 0.25).extrude(LID_PAD_H + 0.35))
     lid = _pi_usbc_port(lid)
 
     # Cooler exhaust — left wall, two groups flanking the FPC keep-out.
@@ -633,6 +644,54 @@ def write_lid_qc_png(path):
     fill_circle(OX - WALL/2, SMA_Y, SMA_D/2, cut)
     _png_rgb(path, rows)
 
+def write_base_qc_png(path):
+    """Base top view (Pi posts) beside the bottom view (lid-screw counterbores)."""
+    scale = 4
+    gap = 8
+    pw, ph = int(OX * scale) + 1, int(OY * scale) + 1
+    w, h = pw * 2 + gap, ph
+    bg, plate, post, hole, cb, bulk = (
+        (40, 44, 52), (180, 186, 196), (90, 150, 110), (20, 22, 26), (200, 90, 70), (70, 120, 150))
+    rows = [[bg] * w for _ in range(h)]
+
+    def put(x, y, color, xoff):
+        if 0 <= x < pw and 0 <= y < ph:
+            rows[ph - 1 - y][x + xoff] = color
+
+    def fill_rect(x0, y0, x1, y1, color, xoff):
+        for y in range(max(0, int(y0 * scale)), min(ph, int(y1 * scale) + 1)):
+            for x in range(max(0, int(x0 * scale)), min(pw, int(x1 * scale) + 1)):
+                put(x, y, color, xoff)
+
+    def fill_circle(cx, cy, r, color, xoff):
+        ir = int(r * scale) + 1
+        icx, icy = int(cx * scale), int(cy * scale)
+        r2 = (r * scale) ** 2
+        for y in range(max(0, icy - ir), min(ph, icy + ir + 1)):
+            for x in range(max(0, icx - ir), min(pw, icx + ir + 1)):
+                if (x - icx) ** 2 + (y - icy) ** 2 <= r2:
+                    put(x, y, color, xoff)
+
+    # Left: top of the plate. Right: bottom, X mirrored so the front edge stays down.
+    fill_rect(0, 0, OX, OY, plate, 0)
+    fill_rect(X_IN, BULK_FRONT, X_OUT, BULK_BACK, bulk, 0)
+    for hx, hy in pi_holes:
+        fill_circle(hx, hy, BOSS_D / 2, post, 0)
+        fill_circle(hx, hy, INS_HOLE_D / 2, hole, 0)
+    for hx, hy in gps_holes + imu_holes:
+        fill_circle(hx, hy, BOSS_D / 2, post, 0)
+        fill_circle(hx, hy, INS_HOLE_D / 2, hole, 0)
+    for px, py in lid_posts:
+        fill_circle(px, py, LID_PAD_D / 2, post, 0)
+        fill_circle(px, py, BASE_HOLE_D / 2, hole, 0)
+
+    xoff = pw + gap
+    fill_rect(0, 0, OX, OY, plate, xoff)
+    for px, py in lid_posts:
+        fill_circle(OX - px, py, LID_CB_D / 2, cb, xoff)
+        fill_circle(OX - px, py, BASE_HOLE_D / 2, hole, xoff)
+    _png_rgb(path, rows)
+
 def _inside(shape, x, y, z):
     return bool(shape.isInside((x, y, z)))
 
@@ -679,8 +738,14 @@ def audit(base, hood):
     need(hs, (WALL/2, 35, 20), True, "H1 hood is missing the left wall")
     need(hs, (USBC_CX, WALL/2, USBC_CZ), False, "H2 Pi USB-C is closed")
     need(hs, (USBC_CX, WALL + 1.5, USBC_CZ), False, "H2 Pi USB-C pilaster is closed")
-    # Front-left standoff pad occupies this point. The USB-C pilaster must not.
-    need(hs, (12.5, 6.2, 4.0), False, "H8 USB-C pilaster hits a standoff pad")
+    # Front-left Pi post occupies this point. The USB-C pilaster must not.
+    need(bs, (pi_holes[0][0], pi_holes[0][1], PI_BOT_Z - 1.0), False,
+         "H8 Pi post insert is closed")
+    need(bs, (pi_holes[0][0] + 2.2, pi_holes[0][1], PI_BOT_Z - 1.0), True,
+         "H8 Pi post is missing")
+    need(bs, (pi_holes[0][0], pi_holes[0][1], 1.0), True,
+         "H8 Pi post is open through the floor")
+    need(hs, (12.5, 6.2, 4.0), False, "H8 USB-C pilaster hits a Pi post")
     # Former X1200 openings stay closed: charge window, button, LED slot.
     need(hs, (PIx0 + 52.5, WALL/2, PI_BOT_Z + 4), True, "H3 leftover X1200 charge window")
     need(hs, (WALL/2, PIy0 + PI_W - 14.0, max(WALL + 2.0, PI_BOT_Z - 4.0)), True,
@@ -695,8 +760,12 @@ def audit(base, hood):
     need(bs, (OX - WALL/2, PIy0 + 10, PI_BOT_Z + 8), False, "H6 plate fills the port mouth")
     px, py = lid_posts[0]
     need(bs, (px, py, WALL/2), False, "H7 corner screw hole missing")
-    need(hs, (px + 2.2, py, WALL + 3), True, "H7 corner boss missing")
-    need(hs, (px, py, WALL + 1.0), False, "H7 insert is not open from below")
+    need(bs, (px + 2.4, py, 0.4), False, "H7 pan-head counterbore missing")
+    need(bs, (px + 2.4, py, LID_CB_DEPTH + 0.3), True, "H7 counterbore broke through the plate")
+    need(hs, (px + 2.2, py, WALL + LID_PAD_H + 3), True, "H7 corner boss missing")
+    need(hs, (px, py, WALL + LID_PAD_H + 1.0), False, "H7 insert is not open from below")
+    need(hs, (px, py, WALL + LID_PAD_H/2), False, "H7 hood does not pocket the lid-screw pad")
+    need(bs, (px + 2.2, py, WALL + LID_PAD_H/2), True, "H7 lid-screw pad missing")
     # Vertical lip: inner tongue on the plate, outer tongue on the hood.
     y_lap = (LAP_BASE_Y0 + HOOD_TONGUE_Y) / 2
     need(bs, ((X_IN + X_BASE_T)/2, y_lap, 12), True, "H4 base lip tongue missing")
@@ -756,11 +825,12 @@ if __name__ == "__main__":
     asm.save("case_assembly.step")
 
     write_lid_qc_png("case_v5_usbc_20261226.png")
+    write_base_qc_png("case_v5_base_posts_20261227.png")
 
     print(f"Outer footprint : {OX:.1f} x {OY:.1f} x {OZ+LID_T:.1f} mm (flat lid, no visor)")
     print(f"Bulkhead Y {BULK_FRONT:.1f}..{BULK_BACK:.1f}, sill Z {PI_BOT_Z:.1f}; "
           f"vertical lip {HOOD_TONGUE_Y - LAP_BASE_Y0:.2f} mm")
-    print(f"Z-stack: pad top {WALL+PAD_H:.1f} | Pi bottom {PI_BOT_Z:.1f} | "
+    print(f"Z-stack: floor {WALL:.1f} | Pi post top {PI_BOT_Z:.1f} | "
           f"Pi deck {PI_DECK_Z:.1f} | cooler top {COOLER_TOP_Z:.1f} | "
           f"HAT top {HAT_TOP_Z:.1f} | stack top {STACK_TOP_Z:.1f} | lid underside {OZ:.1f}")
     print(f"Pi USB-C window {USBC_WIN_W:.1f}x{USBC_WIN_H:.1f} @ "
@@ -770,6 +840,11 @@ if __name__ == "__main__":
           f"button Ø{OLED_BTN_D:.1f} @ ({oled_btn_x:.1f},{oled_btn_y:.1f})")
     print(f"OLED ear bolts: 4× M2.5×8 countersunk, Ø{OLED_BOLT_D:.1f}, "
           f"nut under the ear (FR4 assumed {OLED_PCB_T:.1f} mm)")
-    print(f"Pi underside clearance to pad top: {PI_STANDOFF_H:.1f} mm")
+    print(f"Pi posts Ø{BOSS_D:.1f} x {PI_POST_H:.1f} with insert pilot "
+          f"Ø{INS_HOLE_D:.2f} x {INS_DEPTH:.2f}")
+    print(f"Lid screws: M2.5x8 pan, counterbore Ø{LID_CB_D:.1f} x {LID_CB_DEPTH:.1f}, "
+          f"pad Ø{LID_PAD_D:.1f} x {LID_PAD_H:.1f}, plate left "
+          f"{WALL + LID_PAD_H - LID_CB_DEPTH:.1f} mm")
+    print(f"HAT stack screws: M2.5x25, {_HAT_SCREW_PAST_PI:.1f} mm into the post insert")
     print("Exported base/lid .step/.stl (+ assembly, QC PNG). "
           "Lid STL is the hood, print-oriented (lid on the bed, walls up).")
