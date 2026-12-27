@@ -463,6 +463,23 @@ def check_clamp_extraction(r, pod, shell) -> None:
         r.ok("I14 sun_clamp lifts clear of the bowl along +Y")
 
 
+def check_bmp_floor(r, pod) -> None:
+    """S3 — the BMP insert must not leave a paper-thin cup floor.
+
+    Posts were shortened to 3.0 mm so the Qwiic plugs meet the glands.  The
+    insert pilot is 4.48 mm, so a 2.0 mm floor left 0.52 mm of PETG behind
+    the brass.  That is the sealed plenum wall at those two points.
+    """
+    bmp = pod.BOARDS["BMP581"]
+    pcb_back = pod.board_y(bmp) - bmp.get("pcb", pod.PCB_T)
+    remain = (pcb_back - pod.INS_DEPTH) - pod.CUP_Y0
+    if remain < 1.5:
+        r.fail(f"S3 BMP insert leaves {remain:.2f} mm of cup floor "
+               "(need >= 1.5 mm so the plenum stays sealed)")
+    else:
+        r.ok(f"S3 BMP insert leaves {remain:.2f} mm of cup floor")
+
+
 def check_glands_open(r, pod) -> None:
     """S4 — each Qwiic gland must actually connect the plenum to the outside.
 
@@ -718,6 +735,10 @@ def check_insert_access(r, pod, tray) -> None:
     for ins in pod.insert_inventory():
         if ins["access"] == "aft":
             continue                      # entered from outside the base
+        if ins["access"] == "cover":
+            continue                      # cup back, free on the bench
+        if ins["access"] == "saddle":
+            continue                      # checked with the clamp land below
         if ins["access"] == "cup":
             if cup is None:
                 cup = pod.build_static_bay_cup()
@@ -751,8 +772,11 @@ def check_insert_access(r, pod, tray) -> None:
         n_seam = sum(1 for i in inv if i["access"] == "seam")
         n_cup = sum(1 for i in inv if i["access"] == "cup")
         n_aft = sum(1 for i in inv if i["access"] == "aft")
+        n_saddle = sum(1 for i in inv if i["access"] == "saddle")
+        n_cover = sum(1 for i in inv if i["access"] == "cover")
         r.ok(f"I7 clear Ø{pod.BOARD_POST_D:.0f} corridor to all {n_seam} seam-access "
-             f"+ {n_cup} cup-access pilots (+{n_aft} entered from outside the base)")
+             f"+ {n_cup} cup-access pilots (+{n_aft} aft, +{n_saddle} saddle, "
+             f"+{n_cover} cover)")
 
 
 def check_part_interference(r, pod, shell, tray) -> None:
@@ -797,24 +821,51 @@ def check_fastener_holes(r, pod, shell, tray) -> None:
     filled = []
     for ins in pod.insert_inventory():
         if ins["access"] == "seam":
-            # the pilot itself, in the half that holds the insert
-            probe = (ins["x"], ins["y"] + pod.INS_DEPTH * 0.5, ins["z"])
-            cr.Perform(gp_Pnt(*probe), 1e-7)
-            if cr.State() == TopAbs_IN:
-                filled.append((ins["name"], "pilot", probe))
-            if ins.get("through_left"):
-                # and the clearance hole through the cover
-                y_out = pod.section_params(ins["x"])[0]
-                probe = (ins["x"], y_out * 0.5, ins["z"])
+            # Flange inserts live in the SHELL; board and cup-land inserts
+            # live in the tray.  The old probe always classified the tray,
+            # so a missing flange pilot could not fail.
+            if ins["name"] == "flange":
+                probe = (ins["x"], ins["y"] + pod.INS_DEPTH * 0.5, ins["z"])
                 cl.Perform(gp_Pnt(*probe), 1e-7)
                 if cl.State() == TopAbs_IN:
-                    filled.append((ins["name"], "cover clearance", probe))
+                    filled.append((ins["name"], "pilot", probe))
+            else:
+                probe = (ins["x"], ins["y"] + pod.INS_DEPTH * 0.5, ins["z"])
+                cr.Perform(gp_Pnt(*probe), 1e-7)
+                if cr.State() == TopAbs_IN:
+                    filled.append((ins["name"], "pilot", probe))
+            if ins.get("through_right"):
+                # clearance + counterbore through the tray (the plate)
+                y_out = pod.section_params(ins["x"])[1]
+                probe = (ins["x"], y_out * 0.5, ins["z"])
+                cr.Perform(gp_Pnt(*probe), 1e-7)
+                if cr.State() == TopAbs_IN:
+                    filled.append((ins["name"], "tray clearance", probe))
         elif ins["access"] == "cup":
             # BMP floor pilots: cut from PCB back toward −Y into the cup post.
             if cup_cls is None:
                 cup_cls = BRepClass3d_SolidClassifier(
                     pod.build_static_bay_cup().val().wrapped)
             probe = (ins["x"], ins["y"] - pod.INS_DEPTH * 0.5, ins["z"])
+            cup_cls.Perform(gp_Pnt(*probe), 1e-7)
+            if cup_cls.State() == TopAbs_IN:
+                filled.append((ins["name"], "pilot", probe))
+        elif ins["access"] == "saddle":
+            probe = (ins["x"], ins["y"] - pod.INS_DEPTH * 0.5, ins["z"])
+            cl.Perform(gp_Pnt(*probe), 1e-7)
+            if cl.State() == TopAbs_IN:
+                filled.append((ins["name"], "pilot", probe))
+            # The land around the pilot must exist: the barb bay once ate
+            # the forward high-Z clamp insert and left the screw in air.
+            land = (ins["x"], ins["y"] - 1.5, ins["z"] + pod.INS_HOLE_D / 2 + 0.4)
+            cl.Perform(gp_Pnt(*land), 1e-7)
+            if cl.State() != TopAbs_IN:
+                filled.append((ins["name"], "land missing", land))
+        elif ins["access"] == "cover":
+            if cup_cls is None:
+                cup_cls = BRepClass3d_SolidClassifier(
+                    pod.build_static_bay_cup().val().wrapped)
+            probe = (ins["x"], ins["y"] + pod.INS_DEPTH * 0.5, ins["z"])
             cup_cls.Perform(gp_Pnt(*probe), 1e-7)
             if cup_cls.State() == TopAbs_IN:
                 filled.append((ins["name"], "pilot", probe))

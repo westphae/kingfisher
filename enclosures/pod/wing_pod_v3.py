@@ -328,7 +328,11 @@ Y_PCB = Y_LAND - STANDOFF_H
 # toward the static ports); the tray keeps only the flange inserts and the
 # hole array.  Heat-set the cup-floor pilots through the open mouth before the
 # bay bolts onto the land — never fish live Qwiic plugs through the glands.
-CUP_WALL = 2.0
+# 3.5, not 2.0.  The BMP posts are 3.0 mm (dropped 1 mm so the Qwiic plugs
+# meet the glands) and the insert pilot is 4.48 mm, so a 2.0 mm floor left
+# 0.52 mm of PETG behind each insert — the sealed plenum's only wall there.
+# 3.5 mm leaves 2.0 mm and room for screw relief past the brass.
+CUP_WALL = 3.5
 # Board-to-wall gap.  2.0 left the Qwiic plugs several millimetres inside the
 # cup.  0.40 is a light press on the PCB; the Ø7 posts (holes sit 2.55 mm in
 # from the edge) fuse into the walls and locate the corners.
@@ -1833,6 +1837,19 @@ def add_pitot_cradle(body: cq.Workplane, side: int) -> cq.Workplane:
     # across the seam, open to the airflow — an undeclared S1 opening.  The
     # cradle plates it has to clear are all inside the cavity anyway.
     body = body.cut(bay.intersect(full_body_solid(WALL)))
+    # The barb bay starts at the pitot axis and runs up through the hose
+    # corridor.  The forward high-Z sun_clamp screw sits at z=32.7, inside
+    # that cut, so the bay erased its insert land and the screw threaded
+    # into air.  Put the land back after the cut; the pilot is drilled later.
+    if side < 0:
+        for sx, sz in SUN_CLAMP_SCREWS:
+            # Radius 2.6, not BOSS_D/2.  The screw sits 8.66 mm off the pitot
+            # axis; a Ø7 land reaches 5.16 mm from the axis and clips the
+            # Ø11.71 barrel.  2.6 mm still walls the Ø3.17 pilot.
+            land = _cyl_y(sx, sz, PITOT_AXIS_Y - (INSERT_LEN + 3.0),
+                          INSERT_LEN + 3.0, 2.6)
+            body = _union_if_solid(
+                body, land.intersect(full_body_solid(WALL)).intersect(_keep_half(side)))
 
     # Aft locating boss into the Ø6.03 x 7.06 blind cup.  Print-1: a boss ~2 mm
     # too long held the SUN off its stops, so >=2.5 mm of the cup stays unused.
@@ -1849,8 +1866,12 @@ def open_sun_saddle(body: cq.Workplane) -> cq.Workplane:
         # saddle.  Not insert_stack_cuts: that enters from the seam, which
         # would put the insert up in the board land rather than in the
         # shoulder the cap actually lands on.
-        body = body.cut(_cyl_y(x, z, PITOT_AXIS_Y - INSERT_LEN - 1.5,
-                               INSERT_LEN + 1.5, INSERT_OD / 2))
+        # Pilot is INS_HOLE_D (insert OD minus melt), not INSERT_OD: a hole
+        # the size of the brass is a slip fit, and the insert never locks.
+        y_pilot = PITOT_AXIS_Y
+        body = body.cut(_cyl_y(x, z, y_pilot - INS_DEPTH, INS_DEPTH, INS_HOLE_D / 2))
+        relief = INS_DEPTH + SCREW_RELIEF_EXTRA
+        body = body.cut(_cyl_y(x, z, y_pilot - relief, relief, SCREW_RELIEF_D / 2))
     return body
 
 
@@ -2016,7 +2037,10 @@ TAIL_RIM_W = 5.0    # how far the rim reaches inward from the inner skin
 PANEL_T = 3.0
 
 # Service cluster, stacked in Z on the aft face (y = across, z = up).
-SW_CUT_Y, SW_CUT_Z = 19.6, 13.0     # COM-08837 / E-Switch R1966A snap-in
+# E-Switch R1966A / COM-08837: for a 2.0–3.0 mm panel the recommended
+# cutout is 19.8 × 13.0.  19.6 was the thinner-panel size and, with PETG
+# holes printing undersize, the rocker would not snap in.
+SW_CUT_Y, SW_CUT_Z = 19.8, 13.0     # COM-08837 / E-Switch R1966A snap-in
 USB_WIN_Y, USB_WIN_Z = 10.5, 7.5    # CAB-15464 window
 USB_EAR_PITCH = 17.0
 M3_CLR_D = 3.3
@@ -2333,8 +2357,10 @@ def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
         x, z = bmp["x0"] + hx, bmp["z0"] + hz
         # Pilot + screw relief into the post toward −Y (cup floor).
         body = body.cut(_cyl_y(x, z, pcb_back, -INS_DEPTH, INS_HOLE_D / 2))
+        # Leave SCREW_RELIEF_FLOOR of cup wall behind the relief so a long
+        # M2.5 cannot punch the sealed plenum.
         relief = min(INS_DEPTH + SCREW_RELIEF_EXTRA,
-                     pcb_back - (floor - 0.5))
+                     pcb_back - CUP_Y0 - SCREW_RELIEF_FLOOR)
         if relief > INS_DEPTH:
             body = body.cut(_cyl_y(x, z, pcb_back, -relief, SCREW_RELIEF_D / 2))
 
@@ -2454,6 +2480,11 @@ def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
             body = _union_if_solid(body, boss)
             body = body.cut(_cyl_y(bx, bz, boss_y0 - 1.0,
                                    INS_DEPTH + 1.0, INS_HOLE_D / 2))
+            # Relief past the insert so an M2.5x8 cannot jack the cover off
+            # its bosses.  Stop 1 mm short of the cup wall.
+            relief = min(INS_DEPTH + SCREW_RELIEF_EXTRA, PM_BOSS_H - 1.0)
+            if relief > INS_DEPTH:
+                body = body.cut(_cyl_y(bx, bz, boss_y0, relief, SCREW_RELIEF_D / 2))
     return body
 
 
@@ -2902,29 +2933,34 @@ def build_routes() -> list[dict]:
     ms_z = BOARDS["MS4525"]["z0"] + 12.0
     return [
         dict(name="pitot (total)", colour="tab:red", pts=[
-            (SUN_BARB_X[2], 0.0, SUN_BARB_TIP_Z), (SUN_BARB_X[2], 7.0, SUN_BARB_TIP_Z - 2),
-            (66.0, 14.0, 32.0), (62.0, 19.0, ms_z)]),
+            (SUN_BARB_X[2], PITOT_AXIS_Y, SUN_BARB_TIP_Z),
+            (SUN_BARB_X[2], PITOT_AXIS_Y + 6.0, SUN_BARB_TIP_Z + 4.0),
+            (66.0, 0.0, 40.0), (62.0, 2.0, ms_z)]),
         dict(name="static (airspeed)", colour="tab:orange", pts=[
-            (SUN_BARB_X[1], 0.0, SUN_BARB_TIP_Z), (SUN_BARB_X[1], 7.0, SUN_BARB_TIP_Z - 2),
-            (57.0, 14.0, 32.0), (57.0, 19.0, ms_z)]),
+            (SUN_BARB_X[1], PITOT_AXIS_Y, SUN_BARB_TIP_Z),
+            (SUN_BARB_X[1], PITOT_AXIS_Y + 6.0, SUN_BARB_TIP_Z + 4.0),
+            (57.0, 0.0, 38.0), (57.0, 2.0, ms_z)]),
         dict(name="TE (capped)", colour="0.5", pts=[
-            (SUN_BARB_X[0], 0.0, SUN_BARB_TIP_Z), (SUN_BARB_X[0], 0.0, SUN_BARB_TIP_Z + 4)]),
+            (SUN_BARB_X[0], PITOT_AXIS_Y, SUN_BARB_TIP_Z),
+            (SUN_BARB_X[0], PITOT_AXIS_Y, SUN_BARB_TIP_Z + 4)]),
         dict(name="qwiic: BMP -> Pro Micro", colour="tab:blue", pts=[
-            (0.5 * (BAY_X0 + BAY_X1), 18.0, BAY_Z1 - 3.0),
-            (0.5 * (BAY_X0 + BAY_X1), 13.0, CUP_Z1 + 2.0),
-            (CUP_X0 - 4.0, 11.0, CUP_Z1 + 3.0), (104.0, 16.0, 50.0),
-            (100.0, 20.0, PM_Z0 + 4.0)]),
+            (BAY_X0, BMP_GLAND_Y, BMP_Z0 + 12.59),
+            (CUP_X0 - 4.0, -2.0, CUP_Z1 + 2.0),
+            (PM_X0 + 18.5, PM_Y - 6.0, PM_Z0 + 8.85)]),
         dict(name="qwiic: MAG -> Boost", colour="tab:cyan", pts=[
-            (60.0, 20.0, MAG_Z0 + 4.0), (68.0, 13.0, 34.0), (74.0, 20.0, 30.0)]),
+            (MAG_X0 + MAG_L, 2.0, MAG_Z0 + 3.76),
+            (BOOST_X0 - 2.0, 2.0, BOOST_Z0 + 12.63)]),
         dict(name="battery leads", colour="black", pts=[
-            (BATT_X0 + BATT_POCKET_X, 0.0, 30.0), (158.0, 8.0, 28.0),
-            (baby["x0"] + 6.0, 19.0, 26.0)]),
+            (BATT_X0 + BATT_POCKET_X, BATT_Y0 + 0.5 * BATT_POCKET_Y, 30.0),
+            (158.0, -8.0, 28.0),
+            (baby["x0"] + 19.2, 2.0, baby["z0"] + baby["W"])]),
         dict(name="Baby VOUT -> Boost", colour="tab:green", pts=[
-            (baby["x0"] + 3.0, 20.0, 20.0), (140.0, 9.0, 10.0), (100.0, 9.0, 10.0),
-            (94.0, 19.0, 14.0)]),
+            (baby["x0"], 2.0, baby["z0"] + 16.55),
+            (140.0, -8.0, 12.0), (100.0, -8.0, 12.0),
+            (BOOST_X0 + 4.0, 0.0, BOOST_Z0 + 4.0)]),
         dict(name="aft panel harness", colour="tab:purple", pts=[
-            (OUTER_L - 2.0, PANEL_CY, USB_Z), (215.0, 12.0, 28.0), (195.0, 9.0, 24.0),
-            (182.0, 14.0, 22.0), (baby["x0"] + 20.0, 19.0, 20.0)]),
+            (OUTER_L - 2.0, PANEL_CY, USB_Z), (215.0, -6.0, 28.0),
+            (baby["x0"] + baby["L"], 2.0, baby["z0"] + 8.80)]),
     ]
 
 
@@ -2961,6 +2997,11 @@ def insert_inventory() -> list[dict]:
         out.append(dict(name="static_bay_cup", x=cx, y=Y_LAND, z=cz, access="seam"))
     for cy, cz in TAIL_SCREWS:
         out.append(dict(name="tail_panel", x=OUTER_L, y=cy, z=cz, access="aft"))
+    for x, z in SUN_CLAMP_SCREWS:
+        out.append(dict(name="sun_clamp", x=x, y=PITOT_AXIS_Y, z=z, access="saddle"))
+    for x, z in pm_cover_screws():
+        out.append(dict(name="pm_cover", x=x, y=CUP_Y0 - PM_BOSS_H, z=z,
+                        access="cover"))
     return out
 
 
@@ -3088,7 +3129,7 @@ def render_layout_png() -> str:
 
     ax.add_patch(Rectangle((BATT_X0, BATT_Z0), BATT_POCKET_X, BATT_POCKET_Z,
                            fc="none", ec="0.35", lw=1.3, ls="-.", zorder=1))
-    ax.annotate(f"battery {BATT_X:.1f} x {BATT_Y:.1f} x {BATT_Z:.1f} — on the seam, behind",
+    ax.annotate(f"battery {BATT_X:.1f} x {BATT_Y:.1f} x {BATT_Z:.1f} — in the bowl, behind",
                 xy=(BATT_X0 + 20, BATT_Z0), xytext=(BATT_X0 + 8, -3.6),
                 fontsize=7, color="0.35", zorder=9,
                 arrowprops=dict(arrowstyle="-", color="0.6", lw=0.8))
@@ -3214,7 +3255,8 @@ def render_interior_png() -> str:
                            fc="none", ec="k", ls="--", lw=1.0))
     ax.add_patch(Rectangle((BATT_X0, BATT_Z0), BATT_POCKET_X, BATT_POCKET_Z,
                            fc="none", ec="k", lw=1.4))
-    ax.annotate("battery 70x6x50 (laid down)", (BATT_X0 + 3, BATT_Z0 + 3), fontsize=7)
+    ax.annotate(f"battery {BATT_X:.1f}x{BATT_Y:.1f}x{BATT_Z:.1f} (laid down)",
+                (BATT_X0 + 3, BATT_Z0 + 3), fontsize=7)
     ax.plot([SUN_TIP_X0, SUN_AFT_X], [PITOT_AXIS_Z] * 2, color="tab:blue", lw=6, alpha=0.5)
     for bx in SUN_BARB_X:
         ax.plot([bx, bx], [PITOT_AXIS_Z, SUN_BARB_TIP_Z], color="tab:blue", lw=2)
@@ -3240,7 +3282,7 @@ def render_interior_png() -> str:
     axp.axhline(FLANGE_W, color="tab:red", ls=":", lw=0.9, label="flange rail depth")
     axp.add_patch(Rectangle((BATT_X0, BATT_Y0), BATT_POCKET_X, BATT_POCKET_Y,
                             fc="none", ec="k", lw=1.4))
-    axp.set_title("Plan (X–Y): wall standoffs + BMP in cup; battery on the seam")
+    axp.set_title("Plan (X–Y): wall standoffs + BMP in cup; battery in the bowl")
     axp.set_xlabel("X aft (mm)"); axp.set_ylabel("Y right (mm)")
     axp.set_aspect("equal"); axp.grid(alpha=0.3); axp.legend(fontsize=7, ncol=4)
 
@@ -3264,7 +3306,7 @@ def render_aft_panel_png() -> str:
         ax.plot([q[0] for q in p], [q[1] for q in p], style, lw=1.4, label=lab)
     ax.add_patch(Rectangle((PANEL_CY - SW_CUT_Y / 2, SW_Z - SW_CUT_Z / 2),
                            SW_CUT_Y, SW_CUT_Z, fc="none", ec="crimson", lw=1.5))
-    ax.annotate("COM-08837 rocker\n19.6 x 13.0", (PANEL_CY, SW_Z), ha="center",
+    ax.annotate("COM-08837 rocker\n19.8 x 13.0", (PANEL_CY, SW_Z), ha="center",
                 va="center", fontsize=7, color="crimson")
     ax.add_patch(Rectangle((PANEL_CY - USB_WIN_Y / 2, USB_Z - USB_WIN_Z / 2),
                            USB_WIN_Y, USB_WIN_Z, fc="none", ec="crimson", lw=1.5))
@@ -3280,7 +3322,7 @@ def render_aft_panel_png() -> str:
     ax.axvline(0.0, color="tab:red", ls=":", lw=1.0)
     ax.annotate("seam", (0.6, BASE_Z0 + 2), color="tab:red", fontsize=7)
     ax.set_title(f"Aft service panel (looking forward)\nbase {BASE_W:.0f} x {BASE_H:.0f} mm, "
-                 f"plate {PANEL_T:.1f} mm; all 4 inserts right of the seam")
+                 f"plate {PANEL_T:.1f} mm; all 4 inserts in the shell, left of the seam")
     ax.set_xlabel("Y right (mm)"); ax.set_ylabel("Z up (mm)")
     ax.set_aspect("equal"); ax.grid(alpha=0.3); ax.legend(fontsize=7, loc="lower right")
     fig.tight_layout()

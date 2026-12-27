@@ -26,8 +26,9 @@ from pathlib import Path
 
 POD_DIR = Path(__file__).resolve().parent
 STL_FILES = ("pod_tray.stl", "pod_shell.stl", "tail_panel.stl",
-             "static_bay.stl", "pm_cover.stl")
-SMALL_PARTS = ("tail_panel.stl", "static_bay.stl", "pm_cover.stl")
+             "static_bay.stl", "pm_cover.stl", "sun_clamp.stl")
+SMALL_PARTS = ("tail_panel.stl", "static_bay.stl", "pm_cover.stl",
+               "sun_clamp.stl")
 
 
 class CheckResult:
@@ -189,8 +190,8 @@ def check_interior(r: CheckResult, pod) -> None:
     else:
         r.ok(f"P7 nose lip {pod.NOSE_LIP_WALL:.2f} mm radial")
 
-    if abs(pod.SW_CUT_Y - 19.6) > 0.05 or abs(pod.SW_CUT_Z - 13.0) > 0.05:
-        r.fail("L6 rocker cutout is not 19.6 x 13.0 (COM-08837 / R1966A)")
+    if abs(pod.SW_CUT_Y - 19.8) > 0.05 or abs(pod.SW_CUT_Z - 13.0) > 0.05:
+        r.fail("L6 rocker cutout is not 19.8 x 13.0 (COM-08837 / R1966A, 2–3 mm panel)")
     elif abs(pod.USB_EAR_PITCH - 17.0) > 0.05:
         r.fail("L6 USB ear pitch is not 17 mm (CAB-15464)")
     elif not (8.0 <= pod.LED_HOLE_D <= 8.4):
@@ -248,6 +249,7 @@ def check_geometry(r: CheckResult) -> None:
     g.check_cover_clears_components(r, pod)
     g.check_boss_supported(r, pod)
     g.check_glands_open(r, pod)
+    g.check_bmp_floor(r, pod)
     g.check_aero(r, pod)
     g.check_flats(r, pod)
 
