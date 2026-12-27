@@ -17,7 +17,7 @@ charge port, UPS button, or UPS LED bank.
 | 1 | Board L×W×T | 85 × 56 × 1.6 |
 | 2 | Mounting holes | 58 × 49 pattern, 3.5 mm inset, Ø2.7, **unthreaded** |
 | 3 | USB-C | front edge, centre 11.2 mm from the left edge; shell 3.2 mm above the PCB top (RP-008347-DS) |
-| 4 | Underside | Pi 5 is SMT; GPIO header does not stick through. 18 mm printed posts clear the pads and keep the Pi underside at Z 21.0 |
+| 4 | Underside | Pi 5 is SMT; GPIO header does not stick through. 6.48 mm printed posts clear the microSD holder and Active Cooler push pins (v2 used 6.0 mm) and keep the Pi underside at Z 9.48 |
 | 5 | Active Cooler | 63.5 × 42.5 × 14.0 above the PCB top |
 
 HDMI stays closed in this case, same as v4. microSD access stays dropped
@@ -43,11 +43,12 @@ same holes — so the bolt starts at the **HAT top**.
 
 **Adopted scheme — one M2.5×25 screw per corner, into a heat-set insert:**
 
-1. 4× **printed posts** Ø6.0 × 18 mm on the 3 mm floor, Pi underside at
-   Z 21.0. Each post takes the same M2.5 heat-set insert as the v2 case
-   (OD 3.47, length 3.98, pilot Ø3.17 × 4.48). 18 mm keeps the right-wall
-   port sill above the SMA hole and keeps the USB-C window aligned with
-   the printed v5 hood.
+1. 4× **printed posts** Ø6.0 × 6.48 mm on the 3 mm floor, Pi underside at
+   Z 9.48. Each post takes the same M2.5 heat-set insert as the v2 case
+   (OD 3.47, length 3.98, pilot Ø3.17 × 4.48). 6.48 mm is the insert plus
+   screw-relief minimum. The port sill follows the Pi. The SMA washer is
+   taller than that sill, so the bulkhead aft of the USB sockets stays at
+   16.55 mm.
 2. 4× **16 mm HAT spacers** between the Pi and the M.2 HAT+ (measured
    15.8). Optionally swap the HAT's threaded spacers for plain 16 mm tube
    spacers so the screw is not threading 16 mm of brass.
@@ -73,7 +74,9 @@ are pocketed so those pads can rise into them.
   plug seats ~flush. `CLR_F=4.3` stays set by the hood corner bosses.
 - Left wall: FPC ribbon needs ~5 mm of interior clearance (`CLR_L=6`). No
   UPS button recess and no UPS LED pipes.
-- Right wall: Ethernet/USB shells sit on the sill; SMA bulkhead unchanged.
+- Right wall: Ethernet/USB shells sit on the sill at the Pi underside.
+  The SMA hole stays at Z 8.0; the aft bulkhead stays tall enough for the
+  washer and the top half-lap.
 - Bottom exterior stays flat for Dual-Lock → counterbore the 4 hood screws.
   The Pi is held from above, into the post inserts.
 - Cooling: lid grille over the cooler, left-wall slots at cooler level
