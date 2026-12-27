@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="345" viewBox="0 0 760 345" font-family="DejaVu Sans, sans-serif">
+<rect width="760" height="345" fill="#fff"/>
+<text x="28" y="26" font-size="16" font-weight="bold">Qwiic gland insertion</text>
+<text x="28" y="46" font-size="12">Wall 3.5 mm. Board-to-wall gap 0.40 mm. Gland opening 8.2 mm wide by 4.58 mm tall.</text>
+<rect x="40" y="70" width="220" height="150" fill="#fff8e0" stroke="#222"/>
+<rect x="52" y="82" width="196" height="126" fill="#fff" stroke="#888"/>
+<rect x="70" y="120" width="160" height="18" fill="#f6e7a8" stroke="#222"/>
+<text x="150" y="133" font-size="11" text-anchor="middle">BMP581</text>
+<rect x="40" y="118" width="12" height="22" fill="#fff" stroke="#06c"/>
+<rect x="248" y="118" width="12" height="22" fill="#fff" stroke="#06c"/>
+<text x="150" y="200" font-size="11" text-anchor="middle">0.40 mm gap at each end</text>
+<text x="40" y="240" font-size="12">1. Feed each plug in from outside, through the gland, into the empty cup.</text>
+<text x="40" y="260" font-size="12">2. Hold the BMP581 above the posts and mate both plugs. A seated board cannot be plugged.</text>
+<text x="40" y="280" font-size="12">3. Lower the board. The mated plugs slide back into the glands. Fit two M2.5×6 screws.</text>
+<text x="40" y="300" font-size="12">4. Seal each cable at the outside of the gland with RTV. Do not fill the plug.</text>
+<text x="40" y="324" font-size="12">Dry-fit one plug through a gland before the board goes in. A flanged JST-SH plug is 7.0 mm wide.</text>
+</svg>

@@ -98,3 +98,26 @@ of R9, and the two lamps would share 180 Ω.
 The CAB-15464 panel jack's 6 inch pigtail ends in a Micro-B plug. Plug that
 into the Babysitter's onboard Micro-B. The panel USB is charge/VIN only. It is
 not a data port for the Pro Micro.
+
+## Board-to-board power and bus
+
+The Babysitter has no Qwiic connector. Its VOUT is the pod supply, and it
+feeds the Pro Micro, not the Qwiic 5V Boost.
+
+| From | To |
+|------|----|
+| Babysitter VOUT + | Pro Micro pad marked **VU** |
+| Babysitter VOUT − | Pro Micro **GND** |
+| Babysitter **VPU** | Pro Micro **3V3** |
+| Babysitter **SDA**, **SCL**, **GND** | Pro Micro **SDA**, **SCL**, **GND** |
+
+**VU** is the Pro Micro power input, rated to 5.5 V. Do not put VOUT on the
+**3V3** pad. That pad is the regulator output, and it is the right place for
+**VPU** only.
+
+The Boost has no VIN pad. It is powered from the Qwiic 3.3 V rail. The sensor
+chain is Pro Micro Qwiic to the BMP581 aft connector, BMP581 fore connector to
+the Boost, and the Boost's other Qwiic to the MMC5983. The MS4525 takes 5 V
+and level-shifted I²C from the Boost **5V**, **GND**, **SDA**, and **SCL**
+pads. The full run list, gland path, and cable lengths are in
+[`POD_BUILD_GUIDE.md`](POD_BUILD_GUIDE.md) section 8.
