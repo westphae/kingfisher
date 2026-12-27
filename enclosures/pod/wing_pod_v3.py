@@ -327,7 +327,10 @@ Y_PCB = Y_LAND - STANDOFF_H
 # board footprint.  The BMP now mounts *inside the cup on the bench* (sensor
 # toward the static ports); the tray keeps only the flange inserts and the
 # hole array.  Heat-set the cup-floor pilots through the open mouth before the
-# bay bolts onto the land — never fish live Qwiic plugs through the glands.
+# bay bolts onto the land.  CUP_CLR is 0.40 mm, so a plug cannot be mated
+# from inside after the board is seated: feed each plug in from outside
+# through its gland, mate it while the BMP is held above the posts, then
+# lower the board.  The gland is 8.2 mm wide so a 7.0 mm JST-SH plug passes.
 # 3.5, not 2.0.  The BMP posts are 3.0 mm (dropped 1 mm so the Qwiic plugs
 # meet the glands) and the insert pilot is 4.48 mm, so a 2.0 mm floor left
 # 0.52 mm of PETG behind each insert — the sealed plenum's only wall there.
@@ -440,12 +443,15 @@ LOW_ROW_Z0 = 8.5                                   # -> lower pilots at z=11.0
 
 BOOST_CONN_FORE = 4.0                              # Boost fore-Qwiic cable room
 
-# Layout follows the WIRING ORDER, which is linear:
-#   battery -JST- babysitter -wires- ESP32 -qwiic- BMP581 -qwiic- boost
-#   -wires/JST- MS4525,  and the boost is a Y:  boost -qwiic- MMC5983.
-# Print-4 ignored that and put the babysitter full aft with the ESP32 in the
-# middle, a run too long for the existing loom.  Laid out fore->aft in chain
-# order the runs come out short and nothing crosses.
+# Electrical order (the Babysitter has no Qwiic; the Boost has no VIN):
+#   battery -JST- babysitter -wires- ESP32 VU/GND and I2C
+#   ESP32 Qwiic - BMP581 aft gland - BMP581 fore gland - Boost aft Qwiic
+#   Boost fore Qwiic - MMC5983
+#   Boost 5V/GND/SDA/SCL PTH - MS4525 JST
+# The Boost is powered from the Qwiic 3.3 V rail, not from Babysitter VOUT.
+# Physical placement is not that chain laid nose-to-tail: the Boost sits
+# forward of the cup, so the BMP fore gland faces the Boost and the ESP32,
+# on the cup back, reaches the BMP through the aft gland.
 COL_A_X0 = 44.0
 # MS4525 goes ABOVE the SUN barrel (which reaches z=29.9 out to x=79);
 # its inboard components will not clear the brass otherwise.
@@ -2372,7 +2378,9 @@ def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
     # only arrangement the board's connectors allow without a jumper.
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
-        gw = c["w"] + 1.5
+        # 7.46 mm (connector + 1.5) is narrower than a printed hole needs for
+        # a 7.0 mm SHR-04V-S-B plug.  8.2 mm lets that plug pass from outside.
+        gw = max(c["w"] + 1.5, 8.2)
         # Frozen at the original board plane (BMP_GLAND_Y). The board sits
         # BMP_STANDOFF_DROP deeper than this; the holes do not follow it.
         gy0 = BMP_GLAND_Y - 1.0
@@ -2925,9 +2933,8 @@ def build_routes() -> list[dict]:
 
     A layout aid, not geometry — nothing here cuts a solid.  Their job is to
     prove on paper that every run has somewhere to go before the pod is closed,
-    and to be drawn on the assembly render.  The long runs deliberately use the
-    corridor at y ~5..15, which is clear between the battery slab on the seam
-    (y -4..4) and the boards and static cup on the wall (y >= 15.4).
+    and to be drawn on the assembly render.  The battery sits in the bowl
+    (y about -31.5..-23.6).  Long runs use the open bowl beside it.
     """
     baby = BOARDS["BABY"]
     ms_z = BOARDS["MS4525"]["z0"] + 12.0
@@ -2943,21 +2950,27 @@ def build_routes() -> list[dict]:
         dict(name="TE (capped)", colour="0.5", pts=[
             (SUN_BARB_X[0], PITOT_AXIS_Y, SUN_BARB_TIP_Z),
             (SUN_BARB_X[0], PITOT_AXIS_Y, SUN_BARB_TIP_Z + 4)]),
-        dict(name="qwiic: BMP -> Pro Micro", colour="tab:blue", pts=[
-            (BAY_X0, BMP_GLAND_Y, BMP_Z0 + 12.59),
-            (CUP_X0 - 4.0, -2.0, CUP_Z1 + 2.0),
+        dict(name="qwiic: BMP aft -> Pro Micro", colour="tab:blue", pts=[
+            (CUP_X1, BMP_GLAND_Y, BMP_Z0 + 12.59),
+            (CUP_X1 + 4.0, -2.0, CUP_Z1 + 2.0),
             (PM_X0 + 18.5, PM_Y - 6.0, PM_Z0 + 8.85)]),
+        dict(name="qwiic: BMP fore -> Boost", colour="tab:blue", pts=[
+            (CUP_X0, BMP_GLAND_Y, BMP_Z0 + 12.59),
+            (BOOST_X0 + BOARDS["BOOST"]["L"], 2.0, BOOST_Z0 + 12.63)]),
         dict(name="qwiic: MAG -> Boost", colour="tab:cyan", pts=[
             (MAG_X0 + MAG_L, 2.0, MAG_Z0 + 3.76),
             (BOOST_X0 - 2.0, 2.0, BOOST_Z0 + 12.63)]),
+        dict(name="MS4525 JST -> Boost PTH", colour="tab:red", pts=[
+            (MS_X0 + BOARDS["MS4525"]["L"], 2.0, MS_Z0 + 11.5),
+            (BOOST_X0 + 12.0, -1.0, BOOST_Z0 + 12.63)]),
         dict(name="battery leads", colour="black", pts=[
             (BATT_X0 + BATT_POCKET_X, BATT_Y0 + 0.5 * BATT_POCKET_Y, 30.0),
             (158.0, -8.0, 28.0),
             (baby["x0"] + 19.2, 2.0, baby["z0"] + baby["W"])]),
-        dict(name="Baby VOUT -> Boost", colour="tab:green", pts=[
+        dict(name="Baby VOUT -> ESP32 VU", colour="tab:green", pts=[
             (baby["x0"], 2.0, baby["z0"] + 16.55),
-            (140.0, -8.0, 12.0), (100.0, -8.0, 12.0),
-            (BOOST_X0 + 4.0, 0.0, BOOST_Z0 + 4.0)]),
+            (CUP_X1 + 2.0, -6.0, 28.0),
+            (PM_X0 + 8.0, PM_Y - 4.0, PM_Z0 + 2.0)]),
         dict(name="aft panel harness", colour="tab:purple", pts=[
             (OUTER_L - 2.0, PANEL_CY, USB_Z), (215.0, -6.0, 28.0),
             (baby["x0"] + baby["L"], 2.0, baby["z0"] + 8.80)]),

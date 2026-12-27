@@ -523,6 +523,32 @@ def check_glands_open(r, pod) -> None:
     else:
         r.ok(f"S4 both Qwiic glands open through the bay wall")
 
+    # A JST-SH 4-pin plug with flanges (SHR-04V-S-B) is 7.0 mm wide and
+    # 2.8 mm thick.  CUP_CLR leaves no room to mate the plug inside the cup,
+    # so the plug has to pass through the gland.  Measure the opening on the
+    # solid rather than trusting the cut width.
+    narrow = []
+    for c in bmp["conns"]:
+        cz = bmp["z0"] + c["at"]
+        if c["edge"] == "fore":
+            x = 0.5 * (pod.CUP_X0 + pod.BAY_X0)
+        else:
+            x = 0.5 * (pod.BAY_X1 + pod.CUP_X1)
+        open_z = []
+        z = cz - 6.0
+        while z <= cz + 6.0:
+            cls.Perform(gp_Pnt(x, y_mid, z), 1e-7)
+            if cls.State() not in (TopAbs_IN, TopAbs_ON):
+                open_z.append(z)
+            z += 0.1
+        width = (max(open_z) - min(open_z)) if open_z else 0.0
+        if width < 7.6:
+            narrow.append(f"{c['name']} opening {width:.2f} mm")
+    if narrow:
+        r.fail("S4 gland too narrow for a 7.0 mm Qwiic plug: " + "; ".join(narrow))
+    else:
+        r.ok("S4 both glands clear a 7.0 mm flanged Qwiic plug")
+
 
 def check_boss_supported(r, pod) -> None:
     """I15 — a cover boss must sit on the bay, not hang off it.
