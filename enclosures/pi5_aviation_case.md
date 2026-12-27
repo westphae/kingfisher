@@ -2,20 +2,20 @@
 
 Parametric CadQuery model of the cabin "hub" enclosure. **v5** (2026-12-26)
 keeps the v4 tray and hood and drops the Geekworm X1200 UPS. The base is a
-plate: stack pads, GPS and IMU pedestals, and a short right bulkhead under
+plate: Pi posts, GPS and IMU pedestals, and a short right bulkhead under
 the Ethernet/USB shells (the SMA nut lands on that same wall). The hood is
 the lid plus the front, back, and left walls, full-height right corner legs,
-and the band above the ports. Stack: Raspberry **Pi 5** on 16 mm F-F
-standoffs → Active Cooler → official **M.2 HAT+** on 16 mm standoffs → IDC
+and the band above the ports. Stack: Raspberry **Pi 5** on printed posts →
+Active Cooler → official **M.2 HAT+** on 16 mm standoffs → IDC
 ribbon connector on extended GPIO pins — plus the SparkFun NEO-M9N GPS and
 ICM-45686 IMU in a rear bay. External USB-C power goes to the Pi 5 USB-C
 port. One script generates `case_base.{step,stl}`, `case_lid.{step,stl}`
 (the hood, print-oriented), and `case_assembly.step`.
 
 - Printer/material: AnkerMake M5C, PETG. Fasteners: M2.5 heat-set inserts
-  (bay pedestals + four hood corner bosses). The stack mounts on its own
-  metal standoffs. The hood is four **M2.5×10 countersunk** screws up through
-  the plate into those bosses.
+  (Pi posts, bay pedestals, and four hood corner bosses). The hood is four
+  **M2.5×8 pan-head** screws up through counterbored holes in the plate
+  into those bosses.
 - Outer envelope: **97.0 × 113.1 × 66.1 mm** to the flat lid top.
   v4 was 76.2 mm; **10.1 mm** shorter.
 - Hardware measurements + mounting rationale: **`m2hat_stack.md`**.
@@ -28,6 +28,7 @@ port. One script generates `case_base.{step,stl}`, `case_lid.{step,stl}`
   the IMU). The through opening is the measured glass plus 1 mm in X and in Y
   (35.54 × 25.13 mm) after the 34.54 × 24.13 mm hole printed tight. No visor:
   the outer face sits on the bed. QC preview: `case/case_v5_usbc_20261226.png`.
+  Base posts and lid-screw counterbores: `case/case_v5_base_posts_20261227.png`.
   Earlier OLED lids: `case/case_v4_oled_win_20261023.png`,
   `case/case_v4_oled_flat_20261021.png`, `case/case_v4_oled_flush_20261020.png`,
   `case/case_v4_tray_hood_20261019.png`. `case_lid_oled_qc_20260821.png` is the
@@ -74,7 +75,7 @@ heights derive from the Z-stack parameters** — `PI_DECK_Z` (Pi PCB top) is the
 master deck that wall cutouts follow automatically.
 
 ```
-Z-stack (abs mm): floor 3 → pads 5 → [16 standoffs] → Pi 21.0..22.6 →
+Z-stack (abs mm): floor 3 → Pi posts 21 → Pi 21.0..22.6 →
   cooler →36.6 → HAT 38.6..40.2 → IDC ribbon conn →59.6 →
   headroom → lid underside 62.1
 ```
@@ -82,13 +83,28 @@ Z-stack (abs mm): floor 3 → pads 5 → [16 standoffs] → Pi 21.0..22.6 →
 Top view: stack forward, bay (GPS left, IMU right, SMA bulkhead low on the
 +X wall) behind a 4 mm gap. Footprint stays 97.0 × 113.1 mm.
 
-## Stack mounting (no inserts)
+## Stack mounting (heat-set inserts)
 
-Four M2.5 F-F **16 mm standoffs** sit on the floor pads under the Pi. One
-**M2.5×25** bolt per corner comes down from the HAT top through the HAT,
-spacer, and Pi into the standoff (~6.0 mm). **Case screws (M2.5×8 pan) come
-up from outside the floor** through counterbored holes in Ø11×2 raised pads,
-into the standoffs' female ends (~5.7 mm). Tips clear by ~4.3 mm. Bottom face
+Four Ø6.0 × 18 mm printed posts rise from the 3 mm floor to Z=21.0, the
+same Pi underside as the printed v5 plate, so the USB-C window and port
+sill stay aligned. Each post takes the v2 M2.5 heat-set insert: OD 3.47 mm,
+length 3.98 mm, pilot Ø3.17 × 4.48 mm, then a Ø2.9 relief. The v2 archive
+does not name a vendor SKU.
+
+One **M2.5×25** screw per corner comes down from the HAT top through the
+HAT (1.6), the measured 15.8 mm spacer, and the Pi (1.6) = 19.0 mm to the
+post top, then **6.0 mm** into the insert and relief. The 16 mm HAT
+standoffs stay; the under-Pi female-female standoffs and the floor screws
+are gone.
+
+Lid screws are **M2.5×8 pan heads** (ISO 7045: head Ø5.0 × 2.1). Each
+bottom hole is a flat counterbore **Ø5.6 × 2.3 mm**. A 3 mm plate cannot
+recess that head and leave 2 mm of plastic, so each corner has a Ø6.0 ×
+2.0 mm pad on the plate top. Remaining material under the recess is
+**2.7 mm**. The hood corner walls are pocketed for those pads, and the
+corner bosses start on the pad tops, 2 mm higher than the first v5 hood.
+Screw engagement into the hood insert is **5.3 mm**. Use **M2.5×8** pan
+heads; the first v5 hood used M2.5×10 countersunk screws. Bottom face
 stays flat for Dual-Lock.
 
 ## Parameter groups (v5)
@@ -96,12 +112,12 @@ stays flat for Dual-Lock.
 | Group | Key params | Notes |
 |---|---|---|
 | Shell | `WALL=3`, `LID_T=4` | `WALL_H`/`OZ` are **derived** from the stack |
-| Z-stack | `PAD_H`, `PI_STANDOFF_H=16`, `HAT_STANDOFF_H=16`, `IDC_*`, `RIBBON_ON_TOP`, `STACK_HEADROOM=2.5` | `RIBBON_ON_TOP=False` (discrete harness instead of IDC) shortens the case ~10 mm |
-| Base screws | `BASE_HOLE_D`, `BASE_CB_D/DEPTH` | counterbored flush from below |
+| Z-stack | `PI_POST_H=18`, `HAT_STANDOFF_H=16`, `IDC_*`, `RIBBON_ON_TOP`, `STACK_HEADROOM=2.5` | `RIBBON_ON_TOP=False` (discrete harness instead of IDC) shortens the case ~10 mm |
+| Lid screws | `BASE_HOLE_D`, `LID_CB_D/DEPTH`, `LID_PAD_H/D` | pan-head counterbore from below; local pad keeps ≥2 mm of plate |
 | Clearances | `CLR_L=6` (FPC ribbon bulge), `CLR_F=4.3` (hood corner bosses clear the board front), `IO_CLR=0`, `BAY_GAP`, `BACK_CLR` | |
 | Pi USB-C | `USBC_X`, `USBC_WIN_*` | front-wall window + pilaster on the **hood**. HDMI stays closed |
-| Hood joint | `GROOVE_*`, `LAP_*`, `HOOD_BOSS_H`, `CSK_*` | plate groove, half-lap on the bulkhead, countersunk hood screws |
-| Inserts/bosses | `INSERT_*`, `BOSS_D`, `POST_OFF` | bay pedestals on the plate; four short bosses on the hood |
+| Hood joint | `GROOVE_*`, `LAP_*`, `HOOD_BOSS_H` | plate groove, half-lap on the bulkhead, pan-head hood screws |
+| Inserts/bosses | `INSERT_*`, `BOSS_D`, `POST_OFF` | Pi posts and bay pedestals on the plate; four short bosses on the hood |
 | Pi/IO | `PI_*`, `ETH_FROM_PI`, `USB2_BACK_FROM_PI`, `IO_WIN_H` | bulkhead runs Ethernet-front to the same rear inset; sill at `PI_BOT_Z` |
 | Bay | `GPS_*`, `IMU_*`, `SMA_*`, cable clips (`INSTALL_CLIPS=False`) | unchanged; **designed to be deletable wholesale** if a custom GPS/IMU HAT happens later |
 | Vents | `INTAKE_*` (lid grille over cooler), `SLOT_W` + `vent_ys` | left-wall slots at cooler level, two groups flanking the FPC keep-out |
@@ -109,16 +125,18 @@ stays flat for Dual-Lock.
 ## Guard asserts
 
 The script self-checks on every run; keep these healthy when changing params:
-Pi standoff ≥6 mm; HAT bolt and case screw tips clear inside the standoff;
-counterbore floor ≥2 mm; stack-to-lid headroom ≥2 mm; FPC ribbon inside
+Pi post tall enough for the insert; HAT screw fills the insert and stays in
+the relief; lid-screw counterbore leaves ≥2 mm of plate; lid screw fills the
+hood insert; stack-to-lid headroom ≥2 mm; FPC ribbon inside
 `CLR_L`; hood corner bosses clear the board front (`CLR_F=4.3`) and leave
-≥1 mm before the Ethernet face; vertical lip engagement ≥0.5 mm; SMA nut
+≥1 mm before the Ethernet face; lid-screw pads stay out of the groove and
+inside the outer corner; vertical lip engagement ≥0.5 mm; SMA nut
 lands on the bulkhead and the sill stays above the SMA hole; vent slots
 outside the FPC keep-out; AnkerMake M5C 220×220×250; all bay asserts
 (GPS↔IMU gap, SMA position, clip spacing). After the solids build, `audit`
 checks H1–H8 (plate has no left wall, Pi USB-C is open, former X1200
-openings stay closed, sill and SMA, port mouth, corner screw and insert,
-lip tongues, no volumetric clash) and the OLED IDs.
+openings stay closed, sill and SMA, port mouth, Pi posts, corner screw,
+counterbore and insert, lip tongues, no volumetric clash) and the OLED IDs.
 
 ## v5 tray and hood, no X1200
 
@@ -136,9 +154,11 @@ the hood and is solid except for the cooler exhaust slots.
   1.3 mm between the corner boss and the Ethernet is the vertical half-lap
   (about 0.7 mm of engagement after `LAP_CLEAR`).
 - **Other walls** drop a skirt into a 1.2 mm groove in the plate. The groove
-  stops 8 mm from each corner so it stays clear of the countersinks.
-- **Screws** are under the Dual-Lock face, with the stack screws. Heads are
-  flush. The hood comes off after the box is lifted off the panel.
+  stops 8 mm from each corner so it stays clear of the lid-screw pads and
+  counterbores.
+- **Screws:** HAT screws enter the Pi-post inserts from above. Lid screws
+  sit in the bottom counterbores, flush with the Dual-Lock face. The hood
+  comes off after the box is lifted off the panel.
 - **Pi USB-C** is a 13.0 × 9.0 mm window at `(20.2, 24.2)`, with a pilaster
   that brings the hood to 0.3 mm off the board and a sill chamfer so the
   hood can slide down over the jack. The old X1200 charge window, left-wall
@@ -146,8 +166,13 @@ the hood and is solid except for the cooler exhaust slots.
 
 ## Print and fit checks for Eric
 
-- Confirm a 16 mm F-F standoff, M2.5×25 from the HAT top, and M2.5×8 from
-  the floor match the hardware on the bench.
+- Heat-set the four Pi-post inserts (pilot Ø3.17 × 4.48) and confirm an
+  M2.5×25 from the HAT top reaches the insert through the NVMe board, the
+  16 mm spacers, and the Pi.
+- Confirm the four M2.5 pan-head lid screws sit flush in the Ø5.6 × 2.3
+  counterbores and still bite the hood inserts. Reprint the hood: the
+  corner walls are pocketed for the plate pads, and the bosses start on
+  those pads.
 - Confirm the official Pi USB-C supply plug seats through the 13 × 9 mm
   window with the hood on.
 - Confirm the SMA nut still lands on the shortened bulkhead.
@@ -157,8 +182,8 @@ the hood and is solid except for the cooler exhaust slots.
 
 ## v4 / v3 notes that still apply
 
-- The stack is assembled outside the case, then drops in and is fastened by
-  4 screws from below.
+- The stack is assembled on the Pi posts: HAT screws come down from the
+  top into the post inserts. There are no Pi screws from below.
 - The lid grille sits above the HAT; fan air comes through the lid, around
   the HAT edges, into the cooler; exhaust via left-wall slots at cooler
   level and the (large, open) I/O window.

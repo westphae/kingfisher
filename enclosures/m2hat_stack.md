@@ -17,7 +17,7 @@ charge port, UPS button, or UPS LED bank.
 | 1 | Board L×W×T | 85 × 56 × 1.6 |
 | 2 | Mounting holes | 58 × 49 pattern, 3.5 mm inset, Ø2.7, **unthreaded** |
 | 3 | USB-C | front edge, centre 11.2 mm from the left edge; shell 3.2 mm above the PCB top (RP-008347-DS) |
-| 4 | Underside | Pi 5 is SMT; GPIO header does not stick through. 16 mm case standoffs clear the pads |
+| 4 | Underside | Pi 5 is SMT; GPIO header does not stick through. 18 mm printed posts clear the pads and keep the Pi underside at Z 21.0 |
 | 5 | Active Cooler | 63.5 × 42.5 × 14.0 above the PCB top |
 
 HDMI stays closed in this case, same as v4. microSD access stays dropped
@@ -37,34 +37,33 @@ Measured 2026-07-17.
 
 ## Mounting scheme
 
-The four corner holes serve the whole tower: case standoff / Pi / HAT spacer
+The four corner holes serve the whole tower: printed post / Pi / HAT spacer
 / HAT. A bolt from the Pi top is impossible — the HAT spacers occupy the
 same holes — so the bolt starts at the **HAT top**.
 
-**Adopted scheme — one M2.5×25 through-bolt per corner:**
+**Adopted scheme — one M2.5×25 screw per corner, into a heat-set insert:**
 
-1. 4× **M2.5×16 female-female standoffs** (hex brass; through-threaded or
-   blind-tapped ≥6 mm/end) on the case pads, under the Pi. 16 mm keeps the
-   right-wall port sill above the SMA hole and leaves room for both screw
-   tips.
-2. 4× **M2.5×25 bolts from the HAT top**: HAT 1.6 + spacer 15.8 + Pi 1.6 =
-   19.0 to the Pi underside, then **6.0 mm** into the standoff. Optionally
-   swap the HAT's threaded spacers for plain 16 mm tube spacers so the bolt
-   is not threading 16 mm of brass.
-3. 4× **M2.5×8 pan-head case screws from below** through the counterbored
-   floor+pad (2.3 mm of plastic above the counterbore) into the standoff
-   bottom (**5.7 mm** engagement). Tip-collision check: 6.0 + 5.7 = 11.7 ≤
-   16 → **4.3 mm** clear.
+1. 4× **printed posts** Ø6.0 × 18 mm on the 3 mm floor, Pi underside at
+   Z 21.0. Each post takes the same M2.5 heat-set insert as the v2 case
+   (OD 3.47, length 3.98, pilot Ø3.17 × 4.48). 18 mm keeps the right-wall
+   port sill above the SMA hole and keeps the USB-C window aligned with
+   the printed v5 hood.
+2. 4× **16 mm HAT spacers** between the Pi and the M.2 HAT+ (measured
+   15.8). Optionally swap the HAT's threaded spacers for plain 16 mm tube
+   spacers so the screw is not threading 16 mm of brass.
+3. 4× **M2.5×25 screws from the HAT top**: HAT 1.6 + spacer 15.8 + Pi 1.6 =
+   19.0 to the Pi underside, then **6.0 mm** into the insert. The insert is
+   3.98 mm long; the Ø2.9 relief continues 4.0 mm past the pilot so the
+   tip does not bottom on plastic.
 
-Assembly: build the tower on the bench (standoffs spun onto the protruding
-bolt tips before the HAT bolts are torqued), drop it onto the plate, case
-screws last. Bolt heads on the HAT top (~2.5 mm) stay far below the IDC
-connector.
+Assembly: heat-set the post inserts, build the tower on the posts, screws
+from the HAT top last. Screw heads on the HAT top (~2.5 mm) stay far below
+the IDC connector. There are no Pi screws from below the plate.
 
-Shorter case standoffs (11–12 mm) would reclaim more height, but an M2.5×25
-from the HAT and an M2.5×8 from the floor then meet inside the standoff.
-The 16 mm length is the shortest common F-F size that keeps those fasteners
-and the SMA sill.
+Lid screws are separate: 4× **M2.5×8 pan heads** up through Ø5.6 × 2.3
+counterbores into the hood inserts (5.3 mm engagement). Local Ø6.0 × 2.0
+pads on the plate leave 2.7 mm under the recess. The hood corner walls
+are pocketed so those pads can rise into them.
 
 ## Case design decisions
 
@@ -75,7 +74,7 @@ and the SMA sill.
 - Left wall: FPC ribbon needs ~5 mm of interior clearance (`CLR_L=6`). No
   UPS button recess and no UPS LED pipes.
 - Right wall: Ethernet/USB shells sit on the sill; SMA bulkhead unchanged.
-- Bottom exterior stays flat for Dual-Lock → counterbore the 4 stack screws
-  and the 4 hood screws.
+- Bottom exterior stays flat for Dual-Lock → counterbore the 4 hood screws.
+  The Pi is held from above, into the post inserts.
 - Cooling: lid grille over the cooler, left-wall slots at cooler level
   flanking the FPC keep-out, OLED flanking slots in the lid.
