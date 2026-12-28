@@ -27,7 +27,10 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #   4: 12/27/26 flight separation: one review per JPI capture, keyed by the
 #      clock-corrected start; a capture split across recordings is scored
 #      once from every covering DB; timestamps follow clock_offsets.
-REVIEWER_VERSION = "4"
+#   5: 12/27/26 scoring: measured 2500 RPM peak TIT 1580°F, full level-off
+#      hold, short mag drops at 1500–1600 RPM, per-segment IAS, lean-find
+#      at steady power, lean takeoff start, brief MAP overshoot.
+REVIEWER_VERSION = "5"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:

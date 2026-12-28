@@ -27,7 +27,7 @@ from analysis.engine.stats import (
     rolling_median_blocked,
     rolling_std,
 )
-from analysis.engine.trace import Trace
+from analysis.engine.trace import Trace, ias_segment_usable
 
 _RANK = {"skip": 0, "pass": 1, "caution": 2, "fail": 3}
 
@@ -136,7 +136,10 @@ def _notes(tr: Trace, spans: list[Span]) -> list[str]:
     elif tr.ias_note == "missing":
         notes.append("No usable IAS. The climb speed check is skipped.")
     else:
-        notes.append(f"IAS not used ({tr.ias_note}). The climb speed check is skipped.")
+        notes.append(
+            f"IAS not used on the whole flight ({tr.ias_note}). "
+            "Each climb segment is still judged on its own."
+        )
     if tr.gs_source:
         notes.append(f"Groundspeed source: {tr.gs_source}.")
     elif tr.alt_source is None:
@@ -192,7 +195,7 @@ def _mag(tr, lim, mag: MagCheck | None, spans, checks, events) -> None:
             "caution" if had_takeoff else "skip",
             "not detected",
             f"B-L-R-B near {lim.mag_rpm_target:.0f} RPM, drop ≤ 150 RPM, L/R within 50 RPM, EGT rises",
-            "No runup with two mag drops was found. Eric usually does B-L-R-B; a flight with no runup is noted, not scored as a failed drop.",
+            "No runup with a mag drop was found. Eric usually does B-L-R-B; a flight with no runup is noted, not scored as a failed drop.",
         )
         return
     left = mag.drops[0]
@@ -200,6 +203,11 @@ def _mag(tr, lim, mag: MagCheck | None, spans, checks, events) -> None:
     parts = [f"{d.side} drop {d.drop_rpm:.0f} RPM" for d in mag.drops]
     status = "pass"
     detail_bits = [f"baseline {mag.baseline_rpm:.0f} RPM", mag.pattern]
+    if mag.note:
+        detail_bits.append(mag.note)
+    if len(mag.drops) < 2:
+        status = "caution"
+        detail_bits.append("only one mag drop was found")
     if any(d.drop_rpm > lim.mag_drop_max_rpm for d in mag.drops):
         status = "fail"
         detail_bits.append(f"a drop exceeds {lim.mag_drop_max_rpm:.0f} RPM")
@@ -289,6 +297,7 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         target_txt = f"{target:.0f} gph (OAT missing, full-rich column)"
     else:
         target_txt = f"{target:.0f} gph at OAT {oat_f:.0f}°F"
+    lean_start = _takeoff_lean_start(tr, lim, seg, target)
     # The table is the minimum full-rich flow. More fuel is the safe side.
     if not np.isfinite(med_ff):
         ff_status = "skip"
@@ -296,18 +305,30 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         ff_status = "fail"
     else:
         ff_status = "pass"
+    ff_obs = f"median {fmt_num(med_ff, 1, 'gph')}"
+    ff_detail = (
+        "AFMS table: 35 gph below 80°F, 34 at 81–90°F, 33 above 90°F. "
+        "The OAT is the EDM's, which reads warm after a ground run. "
+        "A lean start of the roll is scored even when the median later recovers. "
+        "The first seconds of throttle application are the normal ramp."
+    )
+    if lean_start is not None:
+        ff_status = "fail"
+        ff_obs += f"; {lean_start['obs']}"
+        ff_detail = lean_start["detail"]
     _add(
         checks,
         "takeoff_ff",
         "takeoff",
         "Takeoff fuel flow",
         ff_status,
-        f"median {fmt_num(med_ff, 1, 'gph')}",
+        ff_obs,
         f"at least {target_txt} (fail under {target - lim.takeoff_ff_tolerance_gph:.1f}); more is fine",
-        "AFMS table: 35 gph below 80°F, 34 at 81–90°F, 33 above 90°F. The OAT is the EDM's, which reads warm after a ground run.",
+        ff_detail,
     )
     if ff_status in {"fail", "caution"}:
-        _ev(events, tr, seg.i0, ff_status, "takeoff_ff", f"Takeoff fuel flow {med_ff:.1f} gph under {target_txt}", ["fuel_flow_gph", "rpm", "map_inhg"])
+        msg = lean_start["obs"] if lean_start is not None else f"Takeoff fuel flow {med_ff:.1f} gph under {target_txt}"
+        _ev(events, tr, lean_start["i"] if lean_start is not None else seg.i0, ff_status, "takeoff_ff", msg, ["fuel_flow_gph", "rpm", "map_inhg"])
 
     tit = tr.tit[sl]
     # Ignore the first 10 s; the turbine is still warming.
@@ -343,30 +364,55 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
     above = mp[np.isfinite(mp) & (mp > lim.takeoff_map_normal_inhg + 0.15)]
     seconds_high = float(above.size) * tr.dt_s
     cold = np.isfinite(oil_t) and oil_t < lim.takeoff_cold_oil_f
+    over = _map_over_redline(tr, lim, seg)
     if not np.isfinite(mp_max):
         map_status = "skip"
-    elif mp_max > lim.takeoff_map_red_inhg:
-        # 32.0 in Hg is a hard redline: any sample over it fails, cold oil or not.
+    elif over is not None and not over["brief"]:
+        # Sustained or uncorrected time above 32.0 fails.
         map_status = "fail"
+    elif over is not None and over["brief"]:
+        # Caught and corrected quickly: pass, unless oil was already warm.
+        map_status = "caution" if over["warm"] else "pass"
     elif mp_max <= lim.takeoff_map_normal_inhg + 0.2:
         map_status = "pass"
     elif cold and seconds_high <= lim.takeoff_cold_map_max_s:
+        # Yellow-arc cold-oil grace: unchanged. limits.json can still move
+        # takeoff_cold_oil_f and takeoff_cold_map_max_s.
         map_status = "pass"
     else:
         map_status = "caution"
     cold_txt = f", oil {oil_t:.0f}°F" if np.isfinite(oil_t) else ""
+    map_obs = f"max {fmt_num(mp_max, 1, 'in Hg')}{cold_txt}, {seconds_high:.0f}s above 29.6"
+    map_detail = (
+        "30–32 in Hg is acceptable briefly with cold oil. With the EDM as primary, "
+        "29.6–32.0 is yellow. A brief excursion over 32.0 that is quickly corrected "
+        "passes with a note; sustained or uncorrected time over 32.0 fails."
+    )
+    if over is not None:
+        map_obs += f"; {over['obs']}"
+        map_detail = over["detail"]
     _add(
         checks,
         "takeoff_map",
         "takeoff",
         "Takeoff MAP",
         map_status,
-        f"max {fmt_num(mp_max, 1, 'in Hg')}{cold_txt}, {seconds_high:.0f}s above 29.6",
+        map_obs,
         f"normal full throttle {lim.takeoff_map_normal_inhg:.1f}; yellow to {lim.takeoff_map_yellow_inhg:.1f}; over {lim.takeoff_map_red_inhg:.1f} is a hard redline",
-        "30–32 in Hg is acceptable briefly with cold oil. With the EDM as primary, 29.6–32.0 is yellow; anything over 32.0 fails.",
+        map_detail,
     )
     if map_status in {"fail", "caution"}:
-        _ev(events, tr, seg.i0, map_status, "takeoff_map", f"Takeoff MAP {mp_max:.1f} in Hg" + (" over the 32.0 redline" if map_status == "fail" else ""), ["map_inhg", "oil_temp_f", "rpm"])
+        _ev(
+            events,
+            tr,
+            over["i"] if over is not None else seg.i0,
+            map_status,
+            "takeoff_map",
+            f"Takeoff MAP {mp_max:.1f} in Hg" + (" over the 32.0 redline" if over is not None else ""),
+            ["map_inhg", "oil_temp_f", "rpm"],
+        )
+    elif over is not None and over["brief"]:
+        _ev(events, tr, over["i"], "pass", "takeoff_map", over["obs"], ["map_inhg", "oil_temp_f", "rpm"])
     metrics["takeoff_map"] = None if not np.isfinite(mp_max) else round(mp_max, 2)
 
     if not np.isfinite(oil_t):
@@ -425,6 +471,132 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         _ev(events, tr, at, "fail", "takeoff_hi_boost", "Inferred HI boost on takeoff", ["fuel_flow_gph", "egt1_f", "map_inhg"])
     metrics["takeoff_ff"] = None if not np.isfinite(med_ff) else round(float(med_ff), 2)
     metrics["takeoff_oat_f"] = None if not np.isfinite(oat_f) else round(float(oat_f), 1)
+
+
+def _takeoff_lean_start(tr, lim, seg: Span, target: float) -> dict | None:
+    """Lean fuel flow after the throttle ramp, even if the median later recovers.
+
+    The first seconds, while fuel flow is still climbing with the throttle, are
+    the normal ramp. A plateau under the AFMS minimum is a lean start.
+    """
+    floor = target - lim.takeoff_ff_tolerance_gph
+    short_lo = lim.takeoff_ff_short_field_gph - lim.takeoff_ff_short_field_slack_gph
+    short_hi = lim.takeoff_ff_short_field_gph + lim.takeoff_ff_short_field_slack_gph
+    power = []
+    for i in range(seg.i0, seg.i1):
+        if not (np.isfinite(tr.rpm[i]) and tr.rpm[i] >= lim.takeoff_rpm_min):
+            continue
+        if not (np.isfinite(tr.map_inhg[i]) and tr.map_inhg[i] >= lim.takeoff_map_min):
+            continue
+        if np.isfinite(tr.ff[i]):
+            power.append(i)
+    if len(power) < 3:
+        return None
+    # Ramp: fuel flow still climbing with the throttle, for at most ramp_s.
+    # A flat reading already under the minimum is the lean hold, not the ramp.
+    ramp_end = -1
+    t_power = float(tr.t[power[0]])
+    for k, i in enumerate(power):
+        if float(tr.t[i]) - t_power > lim.takeoff_ff_ramp_s:
+            break
+        if tr.ff[i] >= floor:
+            break
+        if k > 0 and tr.ff[i] >= tr.ff[power[k - 1]] + 1.0:
+            ramp_end = k
+            continue
+        if k > 0:
+            break
+    lean_idx = []
+    recovered = False
+    for i in power[ramp_end + 1 :]:
+        ff = tr.ff[i]
+        if ff >= floor:
+            recovered = True
+            if lean_idx:
+                break
+            continue
+        lean_idx.append(i)
+    if not lean_idx:
+        # Whole takeoff stayed lean: the median check already fails, but
+        # still report the hold when it is long.
+        lean_idx = [i for i in power if tr.ff[i] < floor]
+        recovered = False
+    if not lean_idx:
+        return None
+    held = float(tr.t[lean_idx[-1]] - tr.t[lean_idx[0]]) + tr.dt_s
+    if held < lim.takeoff_ff_lean_hold_s:
+        return None
+    med = nan_median(tr.ff[lean_idx])
+    short = (
+        recovered
+        and lim.takeoff_ff_short_field_lo_s <= held <= lim.takeoff_ff_short_field_hi_s + 8.0
+        and short_lo <= med <= short_hi
+    )
+    obs = f"lean start {med:.1f} gph for {held:.0f}s after the throttle ramp"
+    detail = (
+        "Fuel flow stayed under the AFMS takeoff minimum after the normal ramp. "
+        "A later full-rich median does not clear a lean start of the roll."
+    )
+    if short:
+        obs += "; matches the short-field setting"
+        detail = (
+            "Held about 28 gph for 30–60 s, then went full rich, which matches "
+            "Eric's short-field takeoff. Lean takeoffs are still flagged."
+        )
+    return {"i": int(lean_idx[0]), "obs": obs, "detail": detail, "held_s": held, "short_field": short}
+
+
+def _map_over_redline(tr, lim, seg: Span) -> dict | None:
+    """Time above 32.0 in Hg, oil at that time, and whether it was caught quickly."""
+    idx = [
+        i
+        for i in range(seg.i0, seg.i1)
+        if np.isfinite(tr.map_inhg[i]) and tr.map_inhg[i] > lim.takeoff_map_red_inhg
+    ]
+    if not idx:
+        return None
+    runs: list[tuple[int, int]] = []
+    a = prev = idx[0]
+    for i in idx[1:]:
+        if i == prev + 1:
+            prev = i
+            continue
+        runs.append((a, prev))
+        a = prev = i
+    runs.append((a, prev))
+    brief = True
+    held = 0.0
+    for ra, rb in runs:
+        run_held = float(tr.t[rb] - tr.t[ra]) + tr.dt_s
+        held = max(held, run_held)
+        after = rb + 1
+        corrected = after < tr.n and np.isfinite(tr.map_inhg[after]) and tr.map_inhg[after] <= lim.takeoff_map_red_inhg
+        if run_held > lim.takeoff_map_brief_s or not corrected:
+            brief = False
+    peak_i = idx[int(np.nanargmax(tr.map_inhg[idx]))]
+    oil = nan_median(tr.oil_temp_f[idx])
+    warm = bool(np.isfinite(oil) and oil >= lim.takeoff_overboost_warm_oil_f)
+    oil_txt = f"oil {oil:.0f}°F" if np.isfinite(oil) else "oil unknown"
+    obs = (
+        f"{tr.map_inhg[peak_i]:.1f} in Hg for {held:.0f}s over 32.0, {oil_txt}"
+        + (", caught and corrected" if brief else ", sustained or uncorrected")
+    )
+    if warm:
+        obs += f"; oil at or above {lim.takeoff_overboost_warm_oil_f:.0f}°F"
+    detail = (
+        "Whenever MAP exceeds 32.0 in Hg the oil temperature at that time is reported. "
+        f"Oil about {lim.takeoff_overboost_warm_oil_f:.0f}°F or warmer is flagged, "
+        "because an overboost is expected only with cooler oil."
+    )
+    return {
+        "i": int(peak_i),
+        "held_s": held,
+        "brief": brief,
+        "warm": warm,
+        "oil_f": None if not np.isfinite(oil) else float(oil),
+        "obs": obs,
+        "detail": detail,
+    }
 
 
 def _climb(tr, lim, spans, checks, events, metrics) -> None:
@@ -574,24 +746,44 @@ def _climb_temps(tr, lim, segs, checks, events, metrics) -> None:
 
 
 def _climb_ias(tr, lim, segs, checks, events) -> None:
-    if not tr.ias_usable:
+    if tr.ias_kt is None:
         why = "no IAS column" if tr.ias_note == "missing" else tr.ias_note
         _add(checks, "climb_ias", "climb", "Climb IAS", "skip", why, f"{lim.climb_ias_lo_kt:.0f}–{lim.climb_ias_hi_kt:.0f} KIAS")
         return
     bits = []
     status = "pass"
+    scored = 0
+    skipped = 0
     for n, seg in enumerate(segs, 1):
+        usable, why = ias_segment_usable(
+            tr.ias_kt,
+            tr.gs_kt,
+            seg.i0,
+            seg.i1,
+            gs_gap_kt=lim.ias_gs_gap_kt,
+            jump_kt=lim.ias_jump_kt,
+            near_zero_kt=lim.ias_near_zero_kt,
+            sat_kt=lim.ias_sat_kt,
+        )
+        if not usable:
+            bits.append(f"climb {n}: IAS unusable ({why})")
+            skipped += 1
+            continue
         ias = tr.ias_kt[seg.i0 : seg.i1]
         # Only the part that is actually indicating, and not the takeoff rotation.
         good = ias[np.isfinite(ias) & (ias > 60) & (ias < 180)]
         if good.size < 5:
             bits.append(f"climb {n}: no IAS")
+            skipped += 1
             continue
         med = float(np.median(good))
         bits.append(f"climb {n}: {med:.0f} kt")
+        scored += 1
         if med < lim.climb_ias_lo_kt - lim.climb_ias_tolerance_kt or med > lim.climb_ias_hi_kt + lim.climb_ias_tolerance_kt:
             status = "caution"
             _ev(events, tr, seg.i0, "caution", "climb_ias", f"Climb {n} IAS {med:.0f} kt", ["ias_kt"])
+    if scored == 0:
+        status = "skip"
     _add(
         checks,
         "climb_ias",
@@ -600,6 +792,7 @@ def _climb_ias(tr, lim, segs, checks, events) -> None:
         status,
         "; ".join(bits) or "n/a",
         f"{lim.climb_ias_lo_kt:.0f}–{lim.climb_ias_hi_kt:.0f} KIAS",
+        "IAS is judged per climb segment against GPS groundspeed and for erratic jumps.",
     )
 
 
@@ -817,10 +1010,11 @@ def _level_to_pull_s(tr, lim, seg: Span) -> float | None:
         return None
     level_alt = float(np.nanmedian(near))
     k = pull
+    # Walk back through the whole full-rich hold. A long hold (F353 ~12.6 min)
+    # must not be clipped at level_off_lookback_s + 30.
     while (
         k > 0
         and _same_capture(tr, pull, k - 1)
-        and tr.t[pull] - tr.t[k - 1] <= lim.level_off_lookback_s + 30
         and (not np.isfinite(alt[k - 1]) or alt[k - 1] >= level_alt - lim.level_off_lead_ft)
         and np.isfinite(ff[k - 1])
         and ff[k - 1] >= 24.0
@@ -879,8 +1073,7 @@ def _peak_tit(tr: Trace, lim: Limits) -> dict | None:
         ):
             right += 1
         dur = float(tr.t[min(right, n - 1)] - tr.t[max(left, 0)])
-        block = tr.ff[left : right + 1]
-        if np.isfinite(block).any() and dur <= lim.lean_find_max_s + 30 and (nan_max(block) - nan_min(block)) >= 0.4:
+        if _is_lean_find(tr, lim, left, right, i, dur):
             finds.append({"i": i, "tit_f": float(tit[i]), "duration_s": dur, "kind": "lean_find", "ff": float(tr.ff[i]) if np.isfinite(tr.ff[i]) else None})
         i += 3
     if finds:
@@ -895,6 +1088,49 @@ def _peak_tit(tr: Trace, lim: Limits) -> dict | None:
         "kind": "max_observed",
         "ff": float(tr.ff[i_max]) if np.isfinite(tr.ff[i_max]) else None,
     }
+
+
+def _is_lean_find(tr: Trace, lim: Limits, left: int, right: int, peak_i: int, dur: float) -> bool:
+    """True when TIT peaked during a mixture sweep at steady power.
+
+    A descent or MAP change that moves TIT is not a lean-find. A single-step
+    mixture pull (the usual level-off lean) is not a lean-find either.
+    """
+    if dur > lim.lean_find_max_s + 30 or dur < lim.lean_find_min_sweep_s:
+        return False
+    sl = slice(left, right + 1)
+    ff = tr.ff[sl]
+    mp = tr.map_inhg[sl]
+    rpm = tr.rpm[sl]
+    if not np.isfinite(ff).any():
+        return False
+    if nan_max(ff) - nan_min(ff) < lim.lean_find_ff_span_gph:
+        return False
+    if np.isfinite(mp).sum() >= 3 and float(np.nanmax(mp) - np.nanmin(mp)) > lim.lean_find_map_ptp_inhg:
+        return False
+    if np.isfinite(rpm).sum() >= 3:
+        rpm_med = float(np.nanmedian(rpm))
+        if float(np.nanmax(np.abs(rpm - rpm_med))) > lim.lean_find_rpm_tol:
+            return False
+    if tr.alt_ft is not None:
+        alt = tr.alt_ft[sl]
+        if np.isfinite(alt).sum() >= 3:
+            # A lean-find is flown level. A descent of more than 200 ft is not.
+            if float(np.nanmax(alt) - np.nanmin(alt)) > 200.0:
+                return False
+    # Single-step pull: fuel flow leaves the rich side in one or two samples.
+    ff_s = rolling_median_blocked(tr.ff, 3, tr.segment)[sl]
+    if np.isfinite(ff_s).sum() >= 3:
+        dff = np.diff(ff_s)
+        dff = dff[np.isfinite(dff)]
+        if dff.size and float(np.max(np.abs(dff))) >= 4.0 and dur < 12.0:
+            return False
+        # Count samples over which FF actually moves through the peak.
+        moving = np.flatnonzero(np.isfinite(ff_s) & (np.abs(ff_s - ff_s[0]) >= 0.4))
+        if moving.size and float(tr.t[left + int(moving[-1])] - tr.t[left + int(moving[0])]) < lim.lean_find_min_sweep_s:
+            return False
+    _ = peak_i
+    return True
 
 
 def _cruise(tr, lim, spans, sweep, checks, events, metrics) -> dict | None:

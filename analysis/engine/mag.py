@@ -1,10 +1,12 @@
-"""Runup mag check: B-L-R-B at about 1600 RPM.
+"""Runup mag check: B-L-R-B at about 1500–1600 RPM.
 
 AFMS-550 Rev K checks the magnetos at 1700 RPM; Eric's prop requires 1600
-(``mag_rpm_target``), held about 5 s per mag. The maximum drop is 150 RPM
-and the two sides should agree within 50 RPM. Eric's usual pattern is both,
-left, both, right, both. Per-cylinder EGT should rise on the live mag; a
-cylinder whose EGT falls, or a left/right rise that does not match, is a flag.
+(``mag_rpm_target``). His usual both-mags RPM is 1,500–1,600, held a few
+seconds per mag. Drops of 20–30 RPM lasting 2–4 s count. The maximum drop
+is 150 RPM and the two sides should agree within 50 RPM. Per-cylinder EGT
+should rise on the live mag. A prop exercise is a deeper RPM drop with MAP
+rising; EGT rise tells a mag drop from that cycle when the second mag runs
+into the prop pull.
 """
 
 from __future__ import annotations
@@ -46,9 +48,9 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
     if end < 8:
         return None
     rpm = tr.rpm
-    # The whole runup, including the dips, sits below cruise RPM and on the ground.
-    # The baseline (upper part of the window) still has to be near the target.
-    in_band = (rpm >= lim.mag_rpm_lo - 250.0) & (rpm <= lim.mag_rpm_hi + 50.0)
+    # Runup, dips, and the prop cycle sit below takeoff RPM and on the ground.
+    # mag_rpm_hi is 1900 so the spool up to takeoff is not part of the check.
+    in_band = (rpm >= lim.mag_rpm_lo - 140.0) & (rpm <= lim.mag_rpm_hi)
     if tr.gs_kt is not None:
         slow = ~np.isfinite(tr.gs_kt) | (tr.gs_kt < 25.0)
         in_band = in_band & slow
@@ -61,7 +63,7 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
         j = i + 1
         while j < end and bool(in_band[j]):
             j += 1
-        if 12.0 <= tr.t[j - 1] - tr.t[i] <= 120.0:
+        if 8.0 <= tr.t[j - 1] - tr.t[i] <= 120.0:
             runs.append((i, j))
         i = j
     best: MagCheck | None = None
@@ -72,58 +74,106 @@ def detect_mag(tr: Trace, lim: Limits, before: int | None = None) -> MagCheck | 
         found = _score_window(tr, lim, i0, i1)
         if found is None:
             continue
-        if best is None or abs(found.baseline_rpm - lim.mag_rpm_target) < abs(best.baseline_rpm - lim.mag_rpm_target):
+        if best is None or _better(found, best, lim):
             best = found
     return best
 
 
+def _better(found: MagCheck, best: MagCheck, lim: Limits) -> bool:
+    if len(found.drops) != len(best.drops):
+        return len(found.drops) > len(best.drops)
+    return abs(found.baseline_rpm - lim.mag_rpm_target) < abs(best.baseline_rpm - lim.mag_rpm_target)
+
+
 def _score_window(tr: Trace, lim: Limits, i0: int, i1: int) -> MagCheck | None:
     rpm = tr.rpm
-    window_rpm = rpm[i0:i1]
-    # Baseline from the runup itself, not the idle on either side of it: at
-    # 2 s per sample a short runup is only a dozen samples of a padded window.
-    runup = window_rpm[np.isfinite(window_rpm) & (window_rpm >= lim.mag_rpm_lo - 200.0)]
-    baseline = float(np.percentile(runup, 75)) if runup.size >= 4 else float("nan")
+    baseline = _baseline_rpm(tr, lim, i0, i1)
     if not np.isfinite(baseline) or not (lim.mag_rpm_lo <= baseline <= lim.mag_rpm_hi + 30):
         return None
-    dips = _dips(rpm, tr.t, i0, i1, baseline, lim)
-    # A prop cycle is one deep drop. Mag drops are the shallower ones.
-    mag_dips = [d for d in dips if lim.mag_drop_min_rpm <= d[2] <= lim.mag_drop_max_rpm + 40]
-    if len(mag_dips) < 2:
+    dips = _dips(tr, i0, i1, baseline, lim)
+    mag_dips = []
+    for a, b, depth in dips:
+        if not (lim.mag_drop_min_rpm <= depth <= lim.mag_drop_max_rpm + 40):
+            continue
+        if _is_prop(tr, a, b, lim) or _prop_entry(tr, a, b, baseline, lim):
+            continue
+        mag_dips.append((a, b, depth))
+    # A dip after two recovered mag drops that runs into the prop cycle is
+    # the prop exercise, not a third mag (F349, F343).
+    if len(mag_dips) > 2:
+        mag_dips = mag_dips[:2]
+    if not mag_dips:
         return None
-    # Two deepest dips, then put them back in time order (L then R).
-    mag_dips = sorted(mag_dips, key=lambda d: -d[2])[:2]
-    mag_dips = sorted(mag_dips, key=lambda d: d[0])
+    if not _both_held(tr, mag_dips[0][0], baseline, i0):
+        return None
+    # Both-mags EGT before the first drop. A 2 s second drop can sit on EGT
+    # that is still settling, so the rise is judged against this baseline.
     egt_mean_base = _egt_baseline(tr, i0, mag_dips[0][0])
+    confirmed: list[tuple[int, int, float, np.ndarray]] = []
+    for a, b, depth in mag_dips:
+        rise = _egt_rise(tr, a, b, egt_mean_base)
+        good = rise[np.isfinite(rise)]
+        map_flat = not _map_rose(tr, a, b, lim)
+        # EGT rise marks a mag drop. A short drop with flat MAP still counts
+        # when EGT is not falling against the both-mags baseline (F350).
+        if good.size and (
+            float(np.mean(good)) >= lim.mag_egt_rise_f
+            or (map_flat and float(np.mean(good)) >= -lim.mag_egt_fall_f)
+        ):
+            confirmed.append((a, b, depth, rise))
+    if not confirmed:
+        return None
+    # Keep every confirmed drop in time order. Two is the usual B-L-R-B;
+    # one is reported as a partial check rather than "not detected".
+    confirmed = sorted(confirmed, key=lambda d: d[0])
     drops: list[MagDrop] = []
-    for k, (a, b, depth) in enumerate(mag_dips):
-        # EGT is still climbing from idle early in a short runup, so each
-        # drop is compared with the both-mags samples just before it.
-        pre = [
-            q
-            for q in range(max(i0, a - 3), a)
-            if np.isfinite(rpm[q]) and baseline - rpm[q] < lim.mag_drop_min_rpm
-        ]
-        if pre:
-            local = np.array([nan_median(tr.egt[pre, c]) for c in range(6)])
-            base = np.where(np.isfinite(local), local, egt_mean_base)
-        else:
-            base = egt_mean_base
-        rise = _egt_rise(tr, a, b, base)
-        drops.append(MagDrop(side="L" if k == 0 else "R", i0=a, i1=b, drop_rpm=depth, egt_rise=rise))
-    pattern = "B-L-R-B" if len(drops) >= 2 else "partial"
+    for k, (a, b, depth, rise) in enumerate(confirmed):
+        side = "L" if k == 0 else ("R" if k == 1 else f"M{k + 1}")
+        drops.append(MagDrop(side=side, i0=a, i1=b, drop_rpm=depth, egt_rise=rise))
+    if len(drops) >= 2:
+        pattern = "B-L-R-B"
+        note = ""
+    else:
+        pattern = "partial"
+        note = "one mag drop detected"
     return MagCheck(
         i0=i0,
         i1=i1,
         baseline_rpm=baseline,
         drops=drops,
         pattern=pattern,
-        note="",
+        note=note,
     )
 
 
-def _dips(rpm, t, i0, i1, baseline: float, lim: Limits) -> list[tuple[int, int, float]]:
-    """Return (i_start, i_end, depth_rpm) for each recovery."""
+def _baseline_rpm(tr: Trace, lim: Limits, i0: int, i1: int) -> float:
+    """Both-mags RPM: the upper part of the runup, excluding dips and the prop cycle."""
+    rpm = tr.rpm[i0:i1]
+    mp = tr.map_inhg[i0:i1]
+    # Both-mags is often 1,500–1,600; the AFMS check is 1,700. A spike above
+    # 1,750 (F348 hit 1,769) and the takeoff spool are not the both-mags hold.
+    ok = np.isfinite(rpm) & (rpm >= lim.mag_rpm_lo - 30.0) & (rpm <= min(lim.mag_rpm_hi, lim.mag_rpm_target + 150.0))
+    if not ok.any():
+        return float("nan")
+    # Prop samples: RPM well down while MAP is up. Drop them before the percentile.
+    if np.isfinite(mp).any():
+        map_hi = float(np.nanmedian(mp[ok])) + lim.mag_prop_map_rise_inhg
+        prop = np.isfinite(mp) & (mp >= map_hi) & (rpm < lim.mag_rpm_target - 40.0)
+        ok = ok & ~prop
+    runup = rpm[ok]
+    if runup.size < 3:
+        return float("nan")
+    # Median of the upper half sits on both-mags, not on a 2 s drop.
+    hi = runup[runup >= np.percentile(runup, 60)]
+    if hi.size == 0:
+        hi = runup
+    return float(np.median(hi))
+
+
+def _dips(tr: Trace, i0: int, i1: int, baseline: float, lim: Limits) -> list[tuple[int, int, float]]:
+    """Return (i_start, i_end, depth_rpm) for each recovery. Do not merge L and R."""
+    rpm = tr.rpm
+    t = tr.t
     out = []
     i = i0
     while i < i1:
@@ -133,25 +183,88 @@ def _dips(rpm, t, i0, i1, baseline: float, lim: Limits) -> list[tuple[int, int, 
         j = i
         deepest = baseline - rpm[i]
         while j + 1 < i1 and np.isfinite(rpm[j + 1]) and baseline - rpm[j + 1] >= lim.mag_drop_min_rpm * 0.6:
+            # A mag drop that runs into the prop exercise ends where MAP rises.
+            if _prop_step(tr, j + 1, lim):
+                break
             j += 1
             deepest = max(deepest, baseline - float(rpm[j]))
         dur = float(t[j] - t[i]) if j > i else 0.0
-        # One EDM sample (2 s) is enough: a short hold on one mag shows as a
-        # single low reading (flight 340, 11/27/26: 1563 and 1555 off 1610).
-        if dur <= 20.0 and deepest >= lim.mag_drop_min_rpm:
+        # One EDM sample (2 s) is enough. A mag hold is a few seconds; a longer
+        # sag is the prop cycle or the return to idle.
+        if dur <= 8.0 and deepest >= lim.mag_drop_min_rpm:
             out.append((i, j + 1, float(deepest)))
         i = j + 1
-    # Merge dips that are really one dip split by a single sample.
-    merged = []
-    for dip in out:
-        # Two samples back at both mags (4 s on the EDM) is the B between
-        # L and R, as on flight 340; only a lone sample is a split.
-        if merged and dip[0] - merged[-1][1] <= 1:
-            prev = merged[-1]
-            merged[-1] = (prev[0], dip[1], max(prev[2], dip[2]))
+    return out
+
+
+def _prop_step(tr: Trace, i: int, lim: Limits) -> bool:
+    if i <= 0 or i >= tr.n:
+        return False
+    if not (np.isfinite(tr.map_inhg[i]) and np.isfinite(tr.rpm[i]) and np.isfinite(tr.rpm[i - 1])):
+        return False
+    return (tr.map_inhg[i] - tr.map_inhg[i - 1] >= lim.mag_prop_map_rise_inhg * 0.5) and (
+        tr.rpm[i - 1] - tr.rpm[i] >= 40.0
+    )
+
+
+def _prop_entry(tr: Trace, a: int, b: int, baseline: float, lim: Limits) -> bool:
+    """A deep RPM drop that leads into the prop cycle is not a mag drop.
+
+    F352's 1560 mag drop is about 27 RPM. The following 1439 RPM sample is
+    the prop pull. F350's second mag drop is about 66 RPM and stays a mag.
+    """
+    depth = baseline - float(np.nanmin(tr.rpm[a:b]))
+    if depth < 90.0:
+        return False
+    nxt = b if b < tr.n else b - 1
+    map_up = _map_rose(tr, a, min(tr.n, b + 1), lim) or _map_rose(tr, a, b, lim)
+    rpm_falls = nxt < tr.n and np.isfinite(tr.rpm[nxt]) and tr.rpm[b - 1] - tr.rpm[nxt] >= 40.0
+    # A mag drop may be as large as 150 RPM. Depth alone is not the prop cycle.
+    return bool(map_up or rpm_falls)
+
+
+def _both_held(tr: Trace, dip_start: int, baseline: float, i0: int) -> bool:
+    """At least two samples near both-mags RPM before the first drop."""
+    held = 0
+    for i in range(max(i0, dip_start - 8), dip_start):
+        if np.isfinite(tr.rpm[i]) and abs(tr.rpm[i] - baseline) <= 25.0:
+            held += 1
+            if held >= 2:
+                return True
         else:
-            merged.append(dip)
-    return merged
+            held = 0
+    return False
+
+
+def _map_rose(tr: Trace, a: int, b: int, lim: Limits) -> bool:
+    pre = tr.map_inhg[max(0, a - 3) : a]
+    base_map = nan_median(pre) if pre.size else float("nan")
+    mp = tr.map_inhg[a:b]
+    if not (np.isfinite(base_map) and np.isfinite(mp).any()):
+        return False
+    return float(nan_max_safe(mp) - base_map) >= lim.mag_prop_map_rise_inhg
+
+
+def _is_prop(tr: Trace, a: int, b: int, lim: Limits) -> bool:
+    """Prop exercise: RPM falls while MAP rises. A mag drop leaves MAP nearly flat."""
+    if b <= a:
+        return False
+    mp = tr.map_inhg[a:b]
+    rpm = tr.rpm[a:b]
+    if not (np.isfinite(mp).any() and np.isfinite(rpm).any()):
+        return False
+    pre = tr.map_inhg[max(0, a - 3) : a]
+    base_map = nan_median(pre) if pre.size else nan_median(tr.map_inhg[max(0, a - 1) : a + 1])
+    if not np.isfinite(base_map):
+        return False
+    map_rise = float(nan_max_safe(mp) - base_map)
+    rpm_drop = float(nan_median(tr.rpm[max(0, a - 3) : a]) - np.nanmin(rpm)) if a > 0 else 0.0
+    return map_rise >= lim.mag_prop_map_rise_inhg and rpm_drop >= 40.0
+
+
+def nan_max_safe(arr: np.ndarray) -> float:
+    finite = arr[np.isfinite(arr)]
+    return float(np.max(finite)) if finite.size else float("nan")
 
 
 def _egt_baseline(tr: Trace, i0: int, dip_start: int) -> np.ndarray:
