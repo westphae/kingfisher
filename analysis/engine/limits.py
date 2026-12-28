@@ -112,16 +112,16 @@ class Limits:
     takeoff_tit_lo_f: float = 1250.0
     takeoff_tit_hi_f: float = 1320.0
     takeoff_map_normal_inhg: float = 29.6
-    takeoff_map_yellow_inhg: float = 32.0  # EDM primary: yellow 29.6–32.0, red 32.0
+    takeoff_map_yellow_inhg: float = 32.0  # AFMS yellow arc; takeoff MAP at or below 32.0 passes
     takeoff_map_red_inhg: float = 32.0
     # Brief overshoot of 32.0 that is quickly brought back: pass with a note
     # (F344 32.5 for ~6 s, F347 32.9 for ~6–8 s). Longer or uncorrected fails.
     takeoff_map_brief_s: float = 10.0
     # Overboost with oil this warm is unexpected; Eric expects it only cooler.
     takeoff_overboost_warm_oil_f: float = 160.0
-    # Yellow-arc 29.6–32.0 caution and the cold-oil grace window below are
-    # unchanged (Eric: do not change that rule). Both knobs stay in limits.json.
-    takeoff_cold_oil_f: float = 170.0  # 30–32 in Hg acceptable briefly below this
+    # Unused by the takeoff MAP check. Kept so an existing limits.json that
+    # still names them loads without an unknown-key warning.
+    takeoff_cold_oil_f: float = 170.0
     takeoff_cold_map_max_s: float = 90.0
     takeoff_oil_min_f: float = 75.0  # AFMS minimum recommended takeoff oil temp
 

@@ -32,7 +32,9 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #      at steady power, lean takeoff start, brief MAP overshoot.
 #   6: 12/27/26 F347 second mag: a short drop with EGT rising and MAP flat
 #      counts even when the next sample is the prop onset.
-REVIEWER_VERSION = "6"
+#   7: 12/27/26 takeoff MAP at or below 32.0 always passes. The 29.6–32.0
+#      yellow-arc caution and cold-oil grace window are removed.
+REVIEWER_VERSION = "7"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:

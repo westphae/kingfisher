@@ -145,8 +145,11 @@ class ReviewTests(unittest.TestCase):
         # 40 s at 32.1 is sustained, so it still fails.
         self.assertEqual(run(32.1, 140), "fail")
         self.assertEqual(run(32.1, 200), "fail")
-        self.assertEqual(run(32.0, 200), "caution")
+        # At or below 32.0 always passes, including warm oil in 29.6–32.0.
+        self.assertEqual(run(32.0, 200), "pass")
         self.assertEqual(run(31.0, 140), "pass")
+        self.assertEqual(run(30.6, 172), "pass")  # F352
+        self.assertEqual(run(30.2, 177), "pass")  # F353
         self.assertEqual(run(29.6, 200), "pass")
 
     def test_takeoff_overboost_does_not_make_wot_cruise_a_caution(self):

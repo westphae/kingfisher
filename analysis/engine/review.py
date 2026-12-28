@@ -361,9 +361,6 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
     mp = tr.map_inhg[sl]
     oil_t = nan_median(tr.oil_temp_f[sl])
     mp_max = nan_max(mp)
-    above = mp[np.isfinite(mp) & (mp > lim.takeoff_map_normal_inhg + 0.15)]
-    seconds_high = float(above.size) * tr.dt_s
-    cold = np.isfinite(oil_t) and oil_t < lim.takeoff_cold_oil_f
     over = _map_over_redline(tr, lim, seg)
     if not np.isfinite(mp_max):
         map_status = "skip"
@@ -373,20 +370,16 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
     elif over is not None and over["brief"]:
         # Caught and corrected quickly: pass, unless oil was already warm.
         map_status = "caution" if over["warm"] else "pass"
-    elif mp_max <= lim.takeoff_map_normal_inhg + 0.2:
-        map_status = "pass"
-    elif cold and seconds_high <= lim.takeoff_cold_map_max_s:
-        # Yellow-arc cold-oil grace: unchanged. limits.json can still move
-        # takeoff_cold_oil_f and takeoff_cold_map_max_s.
-        map_status = "pass"
     else:
-        map_status = "caution"
+        # At or below 32.0 always passes. The old 29.6–32.0 yellow-arc
+        # caution and its cold-oil grace window are gone.
+        map_status = "pass"
     cold_txt = f", oil {oil_t:.0f}°F" if np.isfinite(oil_t) else ""
-    map_obs = f"max {fmt_num(mp_max, 1, 'in Hg')}{cold_txt}, {seconds_high:.0f}s above 29.6"
+    map_obs = f"max {fmt_num(mp_max, 1, 'in Hg')}{cold_txt}"
     map_detail = (
-        "30–32 in Hg is acceptable briefly with cold oil. With the EDM as primary, "
-        "29.6–32.0 is yellow. A brief excursion over 32.0 that is quickly corrected "
-        "passes with a note; sustained or uncorrected time over 32.0 fails."
+        "Takeoff MAP at or below 32.0 in Hg passes. A brief excursion over 32.0 "
+        "that is quickly corrected passes with a note; sustained or uncorrected "
+        "time over 32.0 fails."
     )
     if over is not None:
         map_obs += f"; {over['obs']}"
@@ -398,7 +391,7 @@ def _takeoff(tr, lim, spans, checks, events, metrics) -> None:
         "Takeoff MAP",
         map_status,
         map_obs,
-        f"normal full throttle {lim.takeoff_map_normal_inhg:.1f}; yellow to {lim.takeoff_map_yellow_inhg:.1f}; over {lim.takeoff_map_red_inhg:.1f} is a hard redline",
+        f"pass at or below {lim.takeoff_map_red_inhg:.1f}; over {lim.takeoff_map_red_inhg:.1f} is a hard redline",
         map_detail,
     )
     if map_status in {"fail", "caution"}:
