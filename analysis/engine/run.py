@@ -21,7 +21,7 @@ from analysis.engine.cache import (
 from analysis.engine.flights import flights_for_db, group_stamp, index_captures, load_flight_trace
 from analysis.engine.limits import Limits, limits_fingerprint
 from analysis.engine.review import review_trace
-from analysis.engine.trace import from_flight
+from analysis.engine.trace import capture_ids, from_flight
 from analysis.jpi.parse import Flight, ParseError, parse_file
 
 _OVERLAP_S = 900.0
@@ -444,6 +444,7 @@ def review_all(
     n_jpi_stale = 0
     if jpi_dir is not None and Path(jpi_dir).is_dir():
         covered = [(r.get("t0_unix"), r.get("t1_unix")) for r in reviews if r.get("t0_unix")]
+        covered_captures = _db_capture_ids(reviews, db_paths)
         raw, jstats = _raw_jpi_reviews(
             jpi_paths,
             limits,
@@ -457,6 +458,9 @@ def review_all(
         n_jpi_stale = jstats["stale"]
         n_reviewed += jstats["reviewed"]
         for review in raw:
+            raw_cid = _raw_capture_id(review)
+            if raw_cid and raw_cid in covered_captures:
+                continue
             t0 = review.get("t0_unix")
             t1 = review.get("t1_unix") or t0
             if t0 and _overlaps_any(float(t0), float(t1 or t0), covered):
@@ -753,6 +757,45 @@ def _review_from_summary_row(row: dict) -> dict:
         "sessions": row.get("sessions"),
     }
 
+
+
+def _db_capture_ids(reviews: list[dict], db_paths: list[Path]) -> set[str]:
+    """Captures that already have a Kingfisher DB, whether or not times overlap."""
+    ids: set[str] = set()
+    for review in reviews:
+        cid = review.get("capture_id")
+        if cid:
+            ids.add(str(cid))
+    for path in db_paths:
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        except sqlite3.Error:
+            continue
+        try:
+            ids.update(capture_ids(conn))
+        except sqlite3.Error:
+            pass
+        finally:
+            conn.close()
+    return ids
+
+
+def _raw_capture_id(review: dict) -> str | None:
+    """``U261221.JPI#flight348`` → ``U261221.JPI#348``."""
+    cid = review.get("capture_id")
+    if cid:
+        return str(cid)
+    session = str(review.get("session") or "")
+    if "#flight" in session:
+        source, fid = session.rsplit("#flight", 1)
+        if source and fid:
+            return f"{source}#{fid}"
+    if "#" in session:
+        return session
+    fid = review.get("jpi_flight_id")
+    if fid is not None and session:
+        return f"{session}#{fid}"
+    return None
 
 
 def _overlaps_any(t0: float, t1: float, covered: list[tuple]) -> bool:
