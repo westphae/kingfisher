@@ -34,10 +34,21 @@ shutdown. A high-power climb stays a climb through a brief level bump.
 Without altitude, a descent flown at cruise power stays cruise and the
 descent check says so.
 
-A session can contain more than one EDM recording. Phase logic, rolling
-windows, and boost/vapor steps run inside each capture. A gap is not
-filled in, and a second engine start gets its own taxi and takeoff. The
-flight list shows `JPI`, `JPI ×N`, `no JPI`, or `JPI refused`.
+A session can contain more than one EDM recording. Each JPI capture is
+scored as its own flight. Phase logic, rolling windows, and boost/vapor
+steps run inside that capture. A gap is not filled in, and a second
+engine start gets its own taxi and takeoff. When Kingfisher is left
+running across flights, the reviews are keyed by each capture's
+clock-corrected start time rather than lumped under one flight number.
+
+One EDM flight can also land in two Kingfisher recordings when the Pi
+stops mid-flight and the same capture is merged into both databases.
+That flight is scored once, using Kingfisher altitude, groundspeed, and
+IAS from every recording that holds the capture. The two copies' JPI
+alignment offsets can differ by about a second; the earlier recording's
+JPI timeline is the one scored.
+
+The flight list shows `JPI`, `JPI ×N`, `no JPI`, or `JPI refused`.
 
 Each item is pass, caution, fail, or skip. Skip is not a pass. The flight
 fails if any item fails. The observed value and the limit are both on the
@@ -168,15 +179,15 @@ the default path.
 
 ## Cache and duplicates
 
-`analysis-cache/engine/<session>.json` plus `summary.json` and `state.json`.
-A flight is recomputed when its database mtime or size changes. After a
-`REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 3 on
-11/28/26: cruise WOT reference) or a limits change, an unchanged flight
-keeps its older review and the run logs how many are stale; nothing
-automatic re-reads every flight DB. Refresh one flight with
-`engine --refresh-db <file>.db` (repeatable), or every flight with
-`engine --all`. The hourly ingest uses `engine --changed`, which reuses
-cached reviews and finishes in seconds when nothing is new.
+`analysis-cache/engine/<capture>.json` plus `summary.json` and `state.json`.
+A flight is recomputed when any covering database mtime or size changes.
+After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 4
+on 12/27/26: one review per capture, clock-step correction) or a limits
+change, an unchanged flight keeps its older review and the run logs how
+many are stale; nothing automatic re-reads every flight DB. Refresh one
+flight with `engine --refresh-db <file>.db` (repeatable), or every flight
+with `engine --all`. The hourly ingest uses `engine --changed`, which
+reuses cached reviews and finishes in seconds when nothing is new.
 
 Cruise power's full-throttle check compares cruise MAP with the highest MAP
 seen above 2500 RPM in climb and cruise (never takeoff, so a takeoff
@@ -193,9 +204,13 @@ To refresh them, run this by hand (it parses all ~300 files):
 
 ```
 uv run --project analysis python scripts/analyze_flights.py engine --resync-jpi
-``` The web response shifts event times
-with `clock_offsets` so a click lines up with the chart; the cache itself
-keeps raw `ts_ns`.
+```
+
+Engine traces are scored on the step-corrected clock (`clock_offsets`:
+`ts_aligned = ts_ns + (o_final − o_at_sample)`). `_session.start_time` is
+not rewritten when chrony steps, so matching, separation, and labels use
+the corrected start. The cache stores those corrected event times; the
+web response does not shift them again.
 
 `jpi-auto` records suspected duplicate sessions in
 `~/kingfisher/engine/ingest.json` under `flags`. See `deploy/jpi/verify.md`.
