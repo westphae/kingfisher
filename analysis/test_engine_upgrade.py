@@ -264,16 +264,41 @@ class UpgradeRefreshTests(unittest.TestCase):
         self.assertNotIn(_DB_191, sessions)
         self.assertEqual(self.parsed, [])
 
+    def _assert_conflict_group_rescored(self) -> None:
+        self.assertFalse(flight_cache_path(self.cache, _DB_172).is_file())
+        self.assertFalse(flight_cache_path(self.cache, _DB_191).is_file())
+        for cid in ("U261226.JPI#351", "U261226.JPI#352", "U261226.JPI#353"):
+            self.assertIn(cid, self.calls)
+
+    def test_refresh_349_after_v3_cache(self):
+        self._write_v3_cache()
+        reviews, _stats = self._run({_DB_349})
+        self._assert_one_row_per_flight(reviews)
+        self._assert_conflict_group_rescored()
+        self.assertIn("U261226.JPI#349", self.calls)
+        self.assertNotIn("U261226.JPI#350", self.calls)
+        self.assertFalse(flight_cache_path(self.cache, _DB_349).is_file())
+        self.assertTrue(flight_cache_path(self.cache, _DB_350).is_file())
+
+    def test_refresh_350_after_v3_cache(self):
+        self._write_v3_cache()
+        reviews, _stats = self._run({_DB_350})
+        self._assert_one_row_per_flight(reviews)
+        self._assert_conflict_group_rescored()
+        self.assertIn("U261226.JPI#350", self.calls)
+        self.assertNotIn("U261226.JPI#349", self.calls)
+        self.assertTrue(flight_cache_path(self.cache, _DB_349).is_file())
+        self.assertFalse(flight_cache_path(self.cache, _DB_350).is_file())
+
     def test_refresh_191825_after_v3_cache(self):
         self._write_v3_cache()
         reviews, _stats = self._run({_DB_191})
         self._assert_one_row_per_flight(reviews)
+        self._assert_conflict_group_rescored()
         self.assertEqual(
             sorted(self.calls),
             ["U261226.JPI#351", "U261226.JPI#352", "U261226.JPI#353"],
         )
-        self.assertFalse(flight_cache_path(self.cache, _DB_172).is_file())
-        self.assertFalse(flight_cache_path(self.cache, _DB_191).is_file())
         self.assertTrue(flight_cache_path(self.cache, _DB_349).is_file())
         self.assertTrue(flight_cache_path(self.cache, _DB_350).is_file())
 
@@ -281,12 +306,13 @@ class UpgradeRefreshTests(unittest.TestCase):
         self._write_v3_cache()
         reviews, _stats = self._run({_DB_172})
         self._assert_one_row_per_flight(reviews)
+        self._assert_conflict_group_rescored()
         self.assertEqual(
             sorted(self.calls),
             ["U261226.JPI#351", "U261226.JPI#352", "U261226.JPI#353"],
         )
-        self.assertFalse(flight_cache_path(self.cache, _DB_172).is_file())
-        self.assertFalse(flight_cache_path(self.cache, _DB_191).is_file())
+        self.assertTrue(flight_cache_path(self.cache, _DB_349).is_file())
+        self.assertTrue(flight_cache_path(self.cache, _DB_350).is_file())
 
 
 if __name__ == "__main__":

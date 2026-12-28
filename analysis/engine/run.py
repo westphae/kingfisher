@@ -373,10 +373,16 @@ def review_all(
             if force or any(n in changed_names or n in refresh for n in names)
         }
         conflict_dbs = _legacy_conflict_dbs(prev_rows, new_captures, captures_here, by_name)
-        _expand_legacy_refresh(review_cids, new_captures, conflict_dbs)
+        # A v3 per-DB row that covers several captures, or one half of a
+        # split capture, cannot be carried into a per-flight summary.
+        # Any refresh rescores that whole group. Single-flight v3 rows
+        # may stay stale.
+        if refresh:
+            for cid, names in new_captures.items():
+                if any(n in conflict_dbs for n in names):
+                    review_cids.add(cid)
 
         seen: set[str] = set()
-        emitted_legacy: set[str] = set()
         replaced_dbs: set[str] = set()
         for cid, names in sorted(new_captures.items(), key=lambda kv: kv[0]):
             members = [by_name[n] for n in names if n in by_name]
@@ -412,24 +418,6 @@ def review_all(
                             prev, cache_dir, [cid, prev.get("session"), *names]
                         )
                     )
-                    n_reused += 1
-                    seen.add(cid)
-                    continue
-                legacy = _legacy_group_row(
-                    prev_rows, names, captures_here, conflict_dbs
-                )
-                if legacy is not None:
-                    key = str(legacy.get("session") or "")
-                    if key and key not in emitted_legacy:
-                        reviews.append(
-                            _hydrate_review_times(
-                                _review_from_summary_row(legacy),
-                                cache_dir,
-                                [key, *names],
-                            )
-                        )
-                        emitted_legacy.add(key)
-                        n_db_stale += 1
                     n_reused += 1
                     seen.add(cid)
                     continue
@@ -644,58 +632,6 @@ def _legacy_conflict_dbs(
         if len(new_captures.get(cids[0]) or []) != 1:
             conflict.add(name)
     return conflict
-
-
-def _expand_legacy_refresh(
-    review_cids: set[str],
-    new_captures: dict[str, list[str]],
-    conflict_dbs: set[str],
-) -> None:
-    """Refresh every capture an old combined or split row covered.
-
-    A v3 review of ``172557Z`` scores several flights as one row, and the
-    later half of 353 lives in ``191825Z``. Once any of those captures is
-    refreshed, the leftover combined row would overlap the new reviews, so
-    the rest of that group is scored too.
-    """
-    if not conflict_dbs:
-        return
-    changed = True
-    while changed:
-        changed = False
-        group_dbs: set[str] = set()
-        for cid in review_cids:
-            names = new_captures.get(cid) or []
-            if any(n in conflict_dbs for n in names):
-                group_dbs.update(names)
-        for cid, names in new_captures.items():
-            if cid not in review_cids and any(n in group_dbs for n in names):
-                review_cids.add(cid)
-                changed = True
-
-
-def _legacy_group_row(
-    prev_rows: dict,
-    names: list[str],
-    captures_here: dict[str, int],
-    conflict_dbs: set[str],
-) -> dict | None:
-    rows = []
-    for name in names:
-        if name not in conflict_dbs:
-            continue
-        row = prev_rows.get(name)
-        if row is not None and not row.get("capture_id"):
-            rows.append(row)
-    if not rows:
-        return None
-    rows.sort(
-        key=lambda r: (
-            0 if captures_here.get(str(r.get("session") or ""), 0) > 1 else 1,
-            str(r.get("session") or ""),
-        )
-    )
-    return rows[0]
 
 
 def _prev_review_for(
