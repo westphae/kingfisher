@@ -66,12 +66,11 @@ Defaults are AFMS Rev K where the supplement states a number:
   setting and is still flagged, with that note. A takeoff roll at 20 gph
   or more still counts as a takeoff, so a lean start is scored.
 - Takeoff TIT 1250–1320°F. Climb TIT 1260–1310°F. TIT redline 1650°F.
-- Full-throttle MAP 29.6 in Hg. With the EDM as primary, yellow runs to
-  32.0. A brief excursion over 32.0 that is quickly corrected passes with
-  a note that it was caught; sustained or uncorrected time over 32.0 fails.
-  Whenever MAP exceeds 32.0 the oil temperature at that time is reported,
-  and oil about 160°F or warmer is flagged. 30–32 is accepted briefly with
-  oil under 170°F (the yellow-arc cold-oil grace window is unchanged).
+- Takeoff MAP at or below 32.0 in Hg passes. A brief excursion over 32.0
+  that is quickly corrected passes with a note that it was caught;
+  sustained or uncorrected time over 32.0 fails. Whenever MAP exceeds 32.0
+  the oil temperature at that time is reported, and oil about 160°F or
+  warmer is flagged.
 - Climb 2700 RPM (2650 is the noise-abatement set), wide-open throttle,
   full rich about 35 gph, hottest CHT under 380°F. 410°F is the review's
   fail below the 460°F redline. Climb IAS 115–120 KIAS when IAS is usable.
@@ -148,7 +147,7 @@ fingerprint, so the next engine run re-reviews every flight.
   45 psi to hold rated MAP up high.
 
 These are review judgments, not lines in the supplement. Eric accepted the
-current defaults: cold-oil MAP under 170°F for at most 90 seconds, CHT
+current defaults: takeoff MAP at or below 32.0 in Hg passes, CHT
 fail at 410°F, a missing mag check as a caution, taxi lean at 6 gph, and
 vapor residual at 0.35 gph. The other inferred sizes stay as coded: boost
 steps from the 11/11 ground test (LO about +0.5 gph and +20°F EGT, HI
@@ -196,9 +195,10 @@ the default path.
 
 `analysis-cache/engine/<capture>.json` plus `summary.json` and `state.json`.
 A flight is recomputed when any covering database mtime or size changes.
-After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 6
+After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 7
 on 12/27/26: measured 2500 RPM peak, mag, IAS, lean-find, takeoff FF/MAP,
-and a second mag that runs into the prop onset)
+a second mag that runs into the prop onset, and takeoff MAP at or below
+32.0 always passes)
 or a limits change, an unchanged flight keeps its older review and the run logs how
 many are stale; nothing automatic re-reads every flight DB. Refresh one
 flight with `engine --refresh-db <file>.db` (repeatable), or every flight
