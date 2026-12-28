@@ -142,6 +142,12 @@ clock, minus one. The report also prints `drift_s_per_h`. The JPI timestamp
 is read as UTC. The default search is ±15 minutes and ±3 minutes of
 accumulated drift. Widen it with `--window-s` only on purpose.
 
+Kingfisher `ts_ns` values are read through `clock_offsets` before the
+span check and the fit, so a session whose RTC did not hold is matched
+on the step-corrected clock. `_session.start_time` stays at the pre-step
+open time; it is not the overlap window. Fitted JPI rows are written
+back on the timestamps stored in that DB so the table still joins GPS.
+
 1. If lat/lon form a track longer than 1.5 km and at least 20 fixes, match
    it to `gps.lat` / `gps.lon`. Only samples where the position changes are
    scored. The held rows between GPS sentences are not extra measurements;

@@ -18,7 +18,7 @@ from analysis.browse import list_sessions, resolve_db, session_detail
 from analysis.clockalign import load_clock
 from analysis.db import connect_ro
 from analysis.engine.limits import load_limits
-from analysis.engine.run import review_db
+from analysis.engine.run import review_session
 from analysis.health import analyze_health
 from analysis.series import DEFAULT_POINTS, query_series
 from analysis.tableview import DEFAULT_LIMIT, nearest_rows, query_rows
@@ -266,8 +266,24 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             self._err(400, str(e))
             return
-        review = review_db(path, load_limits(None), self.engine_cache)
-        self._send_json(200, _align_review(path, review))
+        reviews = review_session(
+            path,
+            load_limits(None),
+            self.engine_cache,
+            flights_dir=self.flights_dir,
+        )
+        aligned = [_align_review(path, review) for review in reviews]
+        if len(aligned) == 1:
+            self._send_json(200, aligned[0])
+        else:
+            self._send_json(
+                200,
+                {
+                    "session": path.name,
+                    "flights": aligned,
+                    "overall": aligned[0].get("overall") if aligned else "skip",
+                },
+            )
 
     def _engine_summary(self) -> None:
         """Serve the summary that `engine --changed` (the ingest) wrote.
@@ -297,6 +313,8 @@ def _align_review(path: Path, review: dict) -> dict:
     The cache keeps raw ``ts_ns``. This copy is what the browser zooms to.
     """
     out = json.loads(json.dumps(review))
+    if out.get("clock_aligned"):
+        return out
     conn = connect_ro(path)
     try:
         model = load_clock(conn)

@@ -38,9 +38,13 @@ not write NAS copies. The timer is `deploy/jpi/`. The engine scorecard is
 Nothing on the timer path may re-read every download or every flight DB.
 `jpi-auto` opens only DBs whose stored span overlaps a new or changed
 download (spans live in `ingest.json`; `ALIGN_VERSION` and
-`DECODER_VERSION` queue a one-time retry or refit). `engine --changed`
+`DECODER_VERSION` queue a one-time retry or refit). Spans and the GPS
+fit use `clock_offsets` so a pre-step timeline does not overlap a
+different flight. `engine --changed`
 reviews only changed DBs and new or changed raw files; `engine --all` and
-`engine --resync-jpi` are the manual full passes. A `REVIEWER_VERSION` or
+`engine --resync-jpi` are the manual full passes. Each JPI capture is
+one engine review, keyed by its clock-corrected start when a recording
+holds several flights or a flight spans recordings. A `REVIEWER_VERSION` or
 limits change leaves unchanged flights' reviews stale (logged) instead of
 re-reviewing them; `engine --refresh-db NAME` refreshes one. `catalog
 --changed` (also on the timer) classifies only new or changed DBs; the

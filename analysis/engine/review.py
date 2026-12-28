@@ -61,6 +61,10 @@ def review_trace(tr: Trace, lim: Limits | None = None) -> dict:
         "session": tr.session,
         "source": tr.source,
         "jpi_flight_id": tr.jpi_flight_id,
+        "flight_start": tr.flight_start,
+        "clock_aligned": tr.clock_aligned,
+        "sessions": list(tr.sessions) if tr.sessions else [tr.session],
+        "capture_id": _capture_label(tr),
         "alt_source": tr.alt_source,
         "ias": tr.ias_note,
         "gs_source": tr.gs_source,
@@ -77,11 +81,24 @@ def review_trace(tr: Trace, lim: Limits | None = None) -> dict:
     }
 
 
+def _capture_label(tr: Trace) -> str | None:
+    if tr.capture_id is None or tr.n == 0:
+        return None
+    ids = {str(v) for v in tr.capture_id if v}
+    if len(ids) == 1:
+        return next(iter(ids))
+    return None
+
+
 def _empty(tr: Trace, reason: str) -> dict:
     return {
         "session": tr.session,
         "source": tr.source,
         "jpi_flight_id": tr.jpi_flight_id,
+        "flight_start": tr.flight_start,
+        "clock_aligned": tr.clock_aligned,
+        "sessions": list(tr.sessions) if tr.sessions else [tr.session],
+        "capture_id": _capture_label(tr),
         "alt_source": tr.alt_source,
         "ias": tr.ias_note,
         "gs_source": tr.gs_source,

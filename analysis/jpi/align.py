@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from analysis.jpi.parse import Flight
+from analysis.clockalign import load_clock
 from analysis.db import location_predicate
 
 # ±15 min. Callers may widen this; the default stays above the ±10 min floor.
@@ -213,16 +214,22 @@ def _path_length_m(lat: np.ndarray, lon: np.ndarray) -> float:
     return float(np.sum(np.hypot(dlat, dlon)))
 
 
+def _ts_expr(conn: sqlite3.Connection) -> str:
+    """``ts_ns`` on the final wall clock, so a step does not stretch the span."""
+    return load_clock(conn).aligned_sql("ts_ns")
+
+
 def _load_gps(conn: sqlite3.Connection) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     if not _has_column(conn, "gps", "lat") or not _has_column(conn, "gps", "lon"):
         return None
     # One row per second. The refusal gate is 750 m, and a second of
     # Bonanza motion is well inside that. The whole gps table is not
     # pulled into Python.
+    texpr = _ts_expr(conn)
     rows = conn.execute(
-        "SELECT (ts_ns / 1000000000) * 1000000000, AVG(lat), AVG(lon) "
+        f"SELECT ({texpr} / 1000000000) * 1000000000, AVG(lat), AVG(lon) "
         "FROM gps WHERE lat IS NOT NULL AND lon IS NOT NULL "
-        "GROUP BY ts_ns / 1000000000 ORDER BY 1"
+        f"GROUP BY {texpr} / 1000000000 ORDER BY 1"
     ).fetchall()
     if len(rows) < GPS_MIN_POINTS:
         return None
@@ -503,10 +510,11 @@ def _load_series(
         return None
     loc = "pod" if table == "bmp581" else None
     pred, params = location_predicate(conn, table, loc)
+    texpr = _ts_expr(conn)
     rows = conn.execute(
-        f'SELECT (ts_ns / 1000000000) * 1000000000, AVG("{column}") '
+        f'SELECT ({texpr} / 1000000000) * 1000000000, AVG("{column}") '
         f'FROM "{table}" WHERE "{column}" IS NOT NULL{pred} '
-        "GROUP BY ts_ns / 1000000000 ORDER BY 1",
+        f"GROUP BY {texpr} / 1000000000 ORDER BY 1",
         params,
     ).fetchall()
     if len(rows) < min_rows:
@@ -576,13 +584,14 @@ def suggest_flight(flights: list[Flight], conn: sqlite3.Connection, window_s: fl
 
 
 def _db_span(conn: sqlite3.Connection) -> tuple[float, float] | None:
+    texpr = _ts_expr(conn)
     for table, column in (
         ("gps", "ts_ns"),
         ("press_alt", "ts_ns"),
     ):
         if not _has_column(conn, table, column):
             continue
-        row = conn.execute(f'SELECT MIN(ts_ns), MAX(ts_ns) FROM "{table}"').fetchone()
+        row = conn.execute(f'SELECT MIN({texpr}), MAX({texpr}) FROM "{table}"').fetchone()
         if row and row[0] is not None:
             return row[0] / 1e9, row[1] / 1e9
     return None

@@ -37,7 +37,7 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # way). Every DB with a refused or overlap-dropped pair is then opened once
 # and tried again. A ledger with no ``align_version`` is stamped with the
 # current value without a retry, so adding this key never forces a walk.
-ALIGN_VERSION = 1
+ALIGN_VERSION = 2
 
 
 def run_auto(

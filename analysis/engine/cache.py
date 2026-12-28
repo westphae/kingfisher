@@ -24,11 +24,14 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #      WOT caution says why. A bump no longer re-reviews every flight: an
 #      unchanged DB keeps its older review (stale) until `engine --all` or
 #      `engine --refresh-db NAME` (see analysis/engine/run.py).
-REVIEWER_VERSION = "3"
+#   4: 12/27/26 flight separation: one review per JPI capture, keyed by the
+#      clock-corrected start; a capture split across recordings is scored
+#      once from every covering DB; timestamps follow clock_offsets.
+REVIEWER_VERSION = "4"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:
-    safe = Path(session).name.replace("/", "_")
+    safe = Path(session).name.replace("/", "_").replace("#", "_")
     return cache_dir / f"{safe}.json"
 
 

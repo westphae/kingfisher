@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from analysis.catalog import SessionEntry, inspect_db, load_catalog
-from analysis.clockalign import inspect_clock
+from analysis.clockalign import corrected_start_ns, inspect_clock
 from analysis.wx.summary import session_weather
 from analysis.db import (
     plottable_columns,
@@ -210,6 +210,9 @@ def _quick_header(path: Path, jpi_attempts: list | None = None) -> dict[str, Any
             if row:
                 m = dict(zip(cols, row))
                 extra["session_start"] = m.get("start_time")
+                start_ns = corrected_start_ns(conn)
+                if start_ns is not None:
+                    extra["session_start"] = _ns_to_utc(start_ns)
                 extra["aircraft"] = m.get("aircraft")
                 extra["notes"] = (m.get("notes") or "")[:400]
                 if extra["notes"] and not extra.get("notes_preview"):

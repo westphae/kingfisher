@@ -16,6 +16,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 
+from analysis.clockalign import load_clock
 from analysis.jpi.align import AlignResult, flight_unix
 from analysis.jpi.parse import DECODER_VERSION, Flight
 
@@ -75,7 +76,7 @@ def write_captures(
             raise ValueError(f"refusing to write a rejected alignment: {cap.result.reason}")
         if not cap.flight.samples:
             raise ValueError("flight has no samples")
-    packed = _pack(captures, keep or [])
+    packed = _pack(captures, keep or [], clock=load_clock(conn))
     if not packed:
         raise ValueError("no captures to write")
     _reject_overlap(packed)
@@ -139,10 +140,14 @@ def read_kept_rows(conn: sqlite3.Connection, capture_ids: set[str]) -> list[dict
     return out
 
 
-def _pack(captures: list[Capture], keep: list[dict]) -> list[dict]:
+def _pack(captures: list[Capture], keep: list[dict], clock=None) -> list[dict]:
     rows: list[dict] = []
     for cap in captures:
         stamps = aligned_times(cap.flight, cap.result)
+        if clock is not None and clock.needs_align:
+            # Fit ran on the step-corrected clock; store on the same
+            # timestamps the rest of this DB uses so the table still joins.
+            stamps = [clock.unalign_ts_ns(int(ts)) for ts in stamps]
         for sample, ts in zip(cap.flight.samples, stamps):
             row = {
                 "ts_ns": ts,

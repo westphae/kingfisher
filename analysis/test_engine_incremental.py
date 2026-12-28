@@ -15,9 +15,11 @@ from analysis.engine.run import review_all
 from analysis.engine.summary import summarize
 
 
-def _empty_db(path: Path) -> None:
+def _empty_db(path: Path, capture: str = "U1.JPI#1") -> None:
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE gps (ts_ns INTEGER)")
+    conn.execute("CREATE TABLE jpi_edm930 (ts_ns INTEGER, rpm REAL, capture_id TEXT)")
+    conn.execute("INSERT INTO jpi_edm930 VALUES (1, 2000, ?)", (capture,))
     conn.commit()
     conn.close()
 
@@ -56,15 +58,15 @@ class IncrementalEngineTests(unittest.TestCase):
             flights.mkdir()
             a = flights / "a.db"
             b = flights / "b.db"
-            _empty_db(a)
-            _empty_db(b)
+            _empty_db(a, "U1.JPI#1")
+            _empty_db(b, "U1.JPI#2")
             calls = []
 
-            def fake(path, limits, cache_dir=None, *, force=False):
-                calls.append(path.name)
-                return _review(path.name, t0=1_700_000_000.0 + len(calls))
+            def fake(capture_id, members, limits, cache_dir=None, *, force=False, n_captures_here=1):
+                calls.append(members[0].name)
+                return _review(members[0].name, t0=1_700_000_000.0 + len(calls))
 
-            with mock.patch("analysis.engine.run.review_db", side_effect=fake):
+            with mock.patch("analysis.engine.run._review_capture", side_effect=fake):
                 reviews1, stats1 = review_all(flights, Limits(), cache_dir=cache, force=True)
                 self.assertEqual(stats1["n_reviewed"], 2)
                 summary1 = summarize(reviews1)
@@ -84,15 +86,15 @@ class IncrementalEngineTests(unittest.TestCase):
             flights.mkdir()
             a = flights / "a.db"
             b = flights / "b.db"
-            _empty_db(a)
-            _empty_db(b)
+            _empty_db(a, "U1.JPI#1")
+            _empty_db(b, "U1.JPI#2")
             calls = []
 
-            def fake(path, limits, cache_dir=None, *, force=False):
-                calls.append(path.name)
-                return _review(path.name)
+            def fake(capture_id, members, limits, cache_dir=None, *, force=False, n_captures_here=1):
+                calls.append(members[0].name)
+                return _review(members[0].name)
 
-            with mock.patch("analysis.engine.run.review_db", side_effect=fake):
+            with mock.patch("analysis.engine.run._review_capture", side_effect=fake):
                 reviews1, _ = review_all(flights, Limits(), cache_dir=cache, force=True)
                 (cache / "summary.json").write_text(json.dumps(summarize(reviews1)), encoding="utf-8")
                 calls.clear()
@@ -115,11 +117,11 @@ class IncrementalEngineTests(unittest.TestCase):
             _empty_db(flights / "a.db")
             calls = []
 
-            def fake(path, limits, cache_dir=None, *, force=False):
-                calls.append((path.name, force))
-                return _review(path.name)
+            def fake(capture_id, members, limits, cache_dir=None, *, force=False, n_captures_here=1):
+                calls.append((members[0].name, force))
+                return _review(members[0].name)
 
-            with mock.patch("analysis.engine.run.review_db", side_effect=fake):
+            with mock.patch("analysis.engine.run._review_capture", side_effect=fake):
                 review_all(flights, Limits(), cache_dir=cache, force=True)
                 calls.clear()
                 review_all(flights, Limits(), cache_dir=cache, force=True)
@@ -132,15 +134,15 @@ class IncrementalEngineTests(unittest.TestCase):
             flights = root / "flights"
             cache = root / "cache"
             flights.mkdir()
-            _empty_db(flights / "a.db")
-            _empty_db(flights / "b.db")
+            _empty_db(flights / "a.db", "U1.JPI#1")
+            _empty_db(flights / "b.db", "U1.JPI#2")
             calls = []
 
-            def fake(path, limits, cache_dir=None, *, force=False):
-                calls.append(path.name)
-                return _review(path.name, t0=1_700_000_000.0 + len(calls))
+            def fake(capture_id, members, limits, cache_dir=None, *, force=False, n_captures_here=1):
+                calls.append(members[0].name)
+                return _review(members[0].name, t0=1_700_000_000.0 + len(calls))
 
-            with mock.patch("analysis.engine.run.review_db", side_effect=fake):
+            with mock.patch("analysis.engine.run._review_capture", side_effect=fake):
                 reviews, _ = review_all(flights, Limits(), cache_dir=cache, force=True)
                 (cache / "summary.json").write_text(json.dumps(summarize(reviews)), encoding="utf-8")
                 calls.clear()
