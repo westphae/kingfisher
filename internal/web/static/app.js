@@ -19,6 +19,7 @@ const state = {
   paused: false,
   powerOffAvailable: false,
   config: null,
+  removedStreams: new Set(),
 };
 
 const viewOverviewEl = document.getElementById('viewOverview');
@@ -105,8 +106,44 @@ function applyDeviceLocation(name, loc) {
   state.deviceLocation.set(name, loc);
 }
 
+function streamRemoved(name) {
+  if (!name || name === 'pod') return name === 'pod' && state.removedStreams.has('pod');
+  if (state.removedStreams.has(name)) return true;
+  const cfg = state.config;
+  if (!cfg) return false;
+  if (name === 'ups') return !(cfg.ups && cfg.ups.enabled);
+  if (name === 'system') return !!(cfg.system && cfg.system.enabled === false);
+  if (name === 'ahrs') return !(cfg.ahrs && cfg.ahrs.enabled);
+  if (name === 'compass') return !(cfg.compass && cfg.compass.enabled);
+  const devices = cfg.devices || {};
+  if (devices[name] && devices[name].enabled === false) return true;
+  for (const [kernel, d] of Object.entries(devices)) {
+    const stream = (d && d.alias) ? d.alias : ((kernel === 'bmp580' || (kernel.startsWith('bmp580'))) ? 'bmp581@hub' : kernel);
+    if (stream === name && d && d.enabled === false) return true;
+  }
+  if (['bmp581', 'mmc5983', 'ms4525', 'bq27441'].includes(name) && devices.pod && devices.pod.enabled === false) {
+    return true;
+  }
+  return false;
+}
+
+function pruneRemovedDevices() {
+  for (const name of [...state.deviceNames]) {
+    if (!streamRemoved(name)) continue;
+    state.deviceNames.delete(name);
+    state.devices.delete(name);
+    state.deviceLocation.delete(name);
+    state.attrs.delete(name);
+  }
+  if (state.activeSensor && streamRemoved(state.activeSensor)) {
+    state.activeSensor = null;
+    location.hash = '#/';
+  }
+}
+
 function ensureDevice(name) {
   if (name === 'pod') return;
+  if (streamRemoved(name)) return;
   if (state.deviceNames.has(name)) return;
   state.deviceNames.add(name);
   const loc = inferDeviceLocation(name);
@@ -1176,6 +1213,7 @@ function compactClockChip() {
 }
 
 function compactPodChip() {
+  if (streamRemoved('pod')) return '';
   const p = state.podLink;
   if (!p || !p.enabled) return '';
   if (!state.serverConnected) {
@@ -1492,6 +1530,7 @@ function connect() {
     noteWsSnapshot(snap);
     let battUpdated = false;
     for (const [name, sample] of Object.entries(snap.devices)) {
+      if (streamRemoved(name)) continue;
       state.devices.set(name, sample);
       ensureDevice(name);
       if (name === 'bq27441') battUpdated = true;
@@ -1642,6 +1681,8 @@ async function refreshStatus() {
     state.podLink = s.pod || null;
     state.clock = s.clock || null;
     state.ups = s.ups || null;
+    state.removedStreams = new Set(s.removed_streams || []);
+    pruneRemovedDevices();
     renderStatusChips();
   } catch {
     if (!state.wsOpen) setServerConnected(false);
@@ -1673,6 +1714,7 @@ async function loadIIODevices() {
     const iio = (devices || []).map((d) => d.name).sort();
     state.iioDevices = new Set(iio);
     for (const name of iio) {
+      if (streamRemoved(name)) continue;
       applyDeviceLocation(name, 'hub');
       ensureDevice(name);
     }
@@ -1688,6 +1730,7 @@ async function loadConfig() {
     if (r.ok) {
       state.config = await r.json();
       KFSmooth.setConfig(state.config?.display);
+      pruneRemovedDevices();
     }
   } catch {}
 }
@@ -1725,6 +1768,7 @@ function renderOledCyclePicker(oled) {
   const rows = [];
   const names = [...state.devices.keys()].sort();
   for (const name of names) {
+    if (streamRemoved(name)) continue;
     const sm = state.devices.get(name);
     const values = sm && sm.values ? sm.values : {};
     const keys = (window.KFDisplay && KFDisplay.sortKeys)

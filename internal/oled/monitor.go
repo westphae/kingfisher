@@ -209,10 +209,11 @@ func (m *Monitor) advanceAlert(now time.Time, n int) {
 }
 
 func (m *Monitor) advanceCycle(now time.Time) {
-	oc := m.src.Holder.Get().OLED
-	if len(oc.Cycle) == 0 {
+	cfg := m.src.Holder.Get()
+	if len(activeCycle(cfg.OLED.Cycle, cfg)) == 0 {
 		return
 	}
+	oc := cfg.OLED
 	if now.Sub(m.cycleAt) >= oc.CycleDuration() {
 		m.cycleIdx++
 		m.cycleAt = now
@@ -226,7 +227,7 @@ func (m *Monitor) redraw(now time.Time) {
 	rep := m.evaluate(now)
 	m.advanceAlert(now, health.AlertCount(rep))
 	cfg := m.src.Holder.Get()
-	cycle := pickCycle(m.src.Hub.SnapshotNow(), cfg.OLED.Cycle, m.cycleIdx)
+	cycle := pickCycle(m.src.Hub.SnapshotNow(), cfg.OLED.Cycle, m.cycleIdx, cfg)
 	shift := 0
 	if now.Unix()%(int64(shiftPeriod.Seconds())*2) >= int64(shiftPeriod.Seconds()) {
 		shift = 1

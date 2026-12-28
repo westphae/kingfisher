@@ -252,7 +252,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if err := c.WriteJSON(snap); err != nil {
+			if err := c.WriteJSON(filterSnapshot(s.cfg.Get(), snap)); err != nil {
 				return
 			}
 		case <-ping.C:
@@ -335,7 +335,36 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		st["ups"] = ups.Snapshot{Enabled: cfg.UPS.Enabled}
 	}
 	st["health"] = s.healthReport(r.Context(), cfg, st["db_volume_free_bytes"])
+	st["removed_streams"] = removedStreams(cfg, s.listedDevices(s.hub.SnapshotNow()), s.cfg.IIODeviceNames())
 	writeJSON(w, st)
+}
+
+func filterSnapshot(cfg *config.Config, snap live.Snapshot) live.Snapshot {
+	if cfg == nil || len(snap.Devices) == 0 {
+		return snap
+	}
+	out := snap
+	out.Devices = make(map[string]live.Sample, len(snap.Devices))
+	for name, sm := range snap.Devices {
+		if cfg.StreamRemoved(name) {
+			continue
+		}
+		out.Devices[name] = sm
+	}
+	return out
+}
+
+func removedStreams(cfg *config.Config, listed, iio []string) []string {
+	cands := []string{"ups", "system", "gps", "ahrs", "compass", "press_alt", "airspeed", "geo", "pod",
+		"bmp581", "mmc5983", "ms4525", "bq27441", "bmp581@hub"}
+	cands = append(cands, listed...)
+	cands = append(cands, iio...)
+	if cfg != nil {
+		for kernel, d := range cfg.Devices {
+			cands = append(cands, kernel, d.StreamName(kernel))
+		}
+	}
+	return cfg.RemovedStreams(cands)
 }
 
 func (s *Server) healthReport(ctx context.Context, cfg *config.Config, free any) health.Report {
@@ -383,10 +412,17 @@ func (s *Server) listedHubChipNames() []string {
 		seen[n] = true
 		out = append(out, n)
 	}
+	cfg := s.cfg.Get()
 	for _, n := range s.cfg.IIODeviceNames() {
+		if cfg.StreamRemoved(n) {
+			continue
+		}
 		add(n)
 	}
-	for _, n := range sensors.ConfiguredBoundHubStreams(s.cfg.Get(), sensors.BoundI2CClientNames()) {
+	for _, n := range sensors.ConfiguredBoundHubStreams(cfg, sensors.BoundI2CClientNames()) {
+		if cfg.StreamRemoved(n) {
+			continue
+		}
 		add(n)
 	}
 	slices.Sort(out)
@@ -405,10 +441,17 @@ func (s *Server) listedDevices(snap live.Snapshot) []string {
 		seen[n] = true
 		out = append(out, n)
 	}
+	cfg := s.cfg.Get()
 	for d := range snap.Devices {
+		if cfg.StreamRemoved(d) {
+			continue
+		}
 		add(d)
 	}
 	for _, n := range s.listedHubChipNames() {
+		if cfg.StreamRemoved(n) {
+			continue
+		}
 		add(n)
 	}
 	slices.Sort(out)

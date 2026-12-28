@@ -158,6 +158,56 @@ func TestFormatCycleCabinPressureInHg(t *testing.T) {
 	}
 }
 
+func TestPickCycle_skipsRemovedUPS(t *testing.T) {
+	cfg := config.Defaults()
+	hub := live.Snapshot{Devices: map[string]live.Sample{
+		"press_alt": {Values: map[string]float64{"cabin_alt_ft": 198}},
+	}}
+	items := []config.OLEDCycleItem{
+		{Device: "ups", Channel: "soc_pct"},
+		{Device: "press_alt", Channel: "cabin_alt_ft"},
+	}
+	got := pickCycle(hub, items, 0, cfg)
+	if !strings.Contains(got, "CALT") {
+		t.Fatalf("stale ups cycle row should be skipped, got %q", got)
+	}
+	cfg.UPS.Enabled = true
+	hub.Devices["ups"] = live.Sample{Values: map[string]float64{"soc_pct": 87}}
+	got = pickCycle(hub, items, 0, cfg)
+	if !strings.Contains(got, "UPS") {
+		t.Fatalf("re-enabled ups cycle: %q", got)
+	}
+}
+
+func energyRowPixels(f Frame) int {
+	n := 0
+	for y := 10; y <= 17; y++ {
+		for x := 64; x < width; x++ {
+			p, bit := y/8, byte(1)<<uint(y%8)
+			if f.Pages[p][x]&bit != 0 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestRender_disabledUPSOmitsEnergy(t *testing.T) {
+	rep := healthyReport()
+	if rep.Energy.UPS != "" {
+		t.Fatalf("default health energy UPS=%q", rep.Energy.UPS)
+	}
+	off := Render(View{Health: rep, ClockHHMM: "14:32", Tail: "N123KF"})
+	if energyRowPixels(off) != 0 {
+		t.Fatal("disabled UPS still painted on the energy line")
+	}
+	rep.Energy.UPS = "-"
+	on := Render(View{Health: rep, ClockHHMM: "14:32", Tail: "N123KF"})
+	if energyRowPixels(on) == 0 {
+		t.Fatal("enabled UPS energy missing")
+	}
+}
+
 func TestFormatCycleCabinAltitude(t *testing.T) {
 	hub := live.Snapshot{Devices: map[string]live.Sample{
 		"press_alt": {Values: map[string]float64{"pressure_alt_ft": 452, "cabin_alt_ft": 198}},

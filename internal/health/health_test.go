@@ -120,8 +120,15 @@ func TestSYS_undervoltNowFail_stickyWarn(t *testing.T) {
 	}
 }
 
+func upsOn() *config.Config {
+	cfg := config.Defaults()
+	cfg.UPS.Enabled = true
+	return cfg
+}
+
 func TestUPS_acOK_lowFail(t *testing.T) {
 	r := Evaluate(GatherIn{
+		Cfg:      upsOn(),
 		UPS:      ups.Snapshot{Enabled: true, Present: true, PLDOk: true, ACOk: true},
 		UPSWarnS: 1800,
 		Clock:    clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
@@ -131,6 +138,7 @@ func TestUPS_acOK_lowFail(t *testing.T) {
 		t.Fatalf("AC: %+v", c)
 	}
 	r = Evaluate(GatherIn{
+		Cfg:      upsOn(),
 		UPS:      ups.Snapshot{Enabled: true, Present: true, PLDOk: true, ACOk: false, TimeRemainingS: 600},
 		UPSWarnS: 1800,
 		Clock:    clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
@@ -474,6 +482,70 @@ func TestMissing_reconnectFreshReceive(t *testing.T) {
 		if name == "icm45686-accel" {
 			t.Fatalf("reconnected ICM should be fresh: %v", r.Missing)
 		}
+	}
+}
+
+func TestRemovedUPS_omitsGlyphEnergyAndMissing(t *testing.T) {
+	now := time.Now()
+	cfg := config.Defaults() // ups absent/disabled
+	r := Evaluate(GatherIn{
+		Now: now, Cfg: cfg, ExpectGPS: true,
+		Clock:  clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
+		GPSFix: gps.Fix{HasFix: true, Mode: 3}, GPSClock: gps.ClockStatus{HasFix: true, Fresh: true},
+		UPS: ups.Snapshot{Enabled: false},
+		Hub: live.Snapshot{ServerTsNs: now.UnixNano(), Devices: map[string]live.Sample{
+			"gps":    {Device: "gps", TsNs: now.UnixNano(), Values: map[string]float64{"fix": 1}},
+			"system": {Device: "system", TsNs: now.UnixNano(), Values: map[string]float64{"supply_v": 5}},
+		}},
+	})
+	if c := check(r, "ups"); c.ID != "" {
+		t.Fatalf("disabled UPS still has a glyph: %+v", c)
+	}
+	if r.Energy.UPS != "" {
+		t.Fatalf("disabled UPS energy=%q", r.Energy.UPS)
+	}
+	for _, name := range r.Missing {
+		if name == "ups" {
+			t.Fatalf("disabled UPS listed missing: %v", r.Missing)
+		}
+	}
+}
+
+func TestEnabledUPS_absentGaugeStillReported(t *testing.T) {
+	r := Evaluate(GatherIn{
+		Cfg:    upsOn(),
+		UPS:    ups.Snapshot{Enabled: true, Present: false},
+		Clock:  clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
+		GPSFix: gps.Fix{HasFix: true, Mode: 3}, GPSClock: gps.ClockStatus{HasFix: true, Fresh: true},
+	})
+	if c := check(r, "ups"); c.Level != LevelFail || c.Detail != "no gauge" {
+		t.Fatalf("enabled missing UPS: %+v", c)
+	}
+}
+
+func TestMissing_disabledIIOOmitted_enabledUnpluggedKept(t *testing.T) {
+	now := time.Now()
+	cfg := config.Defaults()
+	cfg.Devices = map[string]config.Device{
+		"bmp280":         {Enabled: false},
+		"icm45686-accel": {Enabled: true, SampleHz: 25},
+		"bmp580":         {Enabled: true, SampleHz: 10},
+	}
+	r := Evaluate(GatherIn{
+		Now: now, Cfg: cfg,
+		IIONames: []string{"bmp280", "icm45686-accel", "bmp580"},
+		Clock:    clock.DisciplineStatus{Available: true, Synced: true, PPSSteering: true},
+		GPSFix:   gps.Fix{HasFix: true, Mode: 3}, GPSClock: gps.ClockStatus{HasFix: true, Fresh: true},
+		Hub: live.Snapshot{ServerTsNs: now.UnixNano(), Devices: map[string]live.Sample{
+			"system": {Device: "system", TsNs: now.UnixNano(), Values: map[string]float64{"supply_v": 5}},
+		}},
+	})
+	joined := strings.Join(r.Missing, ",")
+	if strings.Contains(joined, "bmp280") {
+		t.Fatalf("disabled bmp280 should not be missing: %v", r.Missing)
+	}
+	if !strings.Contains(joined, "icm45686-accel") || !strings.Contains(joined, "bmp581@hub") {
+		t.Fatalf("enabled unplugged sensors should stay missing: %v", r.Missing)
 	}
 }
 

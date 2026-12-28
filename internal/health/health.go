@@ -112,16 +112,24 @@ func Evaluate(in GatherIn) Report {
 	checks := []Check{
 		evalREC(in.Recording, in.DiskFree),
 		evalPPS(in.Clock),
-		evalGPS(in.GPSFix, in.GPSClock),
-		evalPOD(in.Pod),
-		evalUPS(in.UPS, in.UPSWarnS),
-		evalSYS(sysVals),
+	}
+	if !cfg.StreamRemoved("gps") {
+		checks = append(checks, evalGPS(in.GPSFix, in.GPSClock))
+	}
+	if !cfg.StreamRemoved(config.PodDeviceName) {
+		checks = append(checks, evalPOD(in.Pod))
+	}
+	if !cfg.StreamRemoved("ups") {
+		checks = append(checks, evalUPS(in.UPS, in.UPSWarnS))
+	}
+	if !cfg.StreamRemoved("system") {
+		checks = append(checks, evalSYS(sysVals))
 	}
 	missing := missingDevices(in, cfg)
 	rep := Report{
 		Checks:  checks,
 		Missing: missing,
-		Energy:  energy(in.UPS, in.Pod),
+		Energy:  energy(cfg, in.UPS, in.Pod),
 	}
 	rep.Worst = worst(checks, missing)
 	return rep
@@ -391,13 +399,13 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 	}
 	delete(expect, pod.DeviceName)
 
-	if in.ExpectGPS {
+	if in.ExpectGPS && !cfg.StreamRemoved("gps") {
 		expect["gps"] = true
 	}
-	if cfg.System.EnabledEffective() {
+	if !cfg.StreamRemoved("system") {
 		expect["system"] = true
 	}
-	if cfg.UPS.Enabled {
+	if !cfg.StreamRemoved("ups") {
 		expect["ups"] = true
 	}
 
@@ -409,9 +417,9 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 			delete(expect, name)
 		}
 	}
-	if podLinkReachable(in.Pod) {
+	if podLinkReachable(in.Pod) && !cfg.StreamRemoved(config.PodDeviceName) {
 		for _, name := range in.PodDevices {
-			if name != "" {
+			if name != "" && !cfg.StreamRemoved(name) {
 				expect[name] = true
 			}
 		}
@@ -424,7 +432,7 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 			break
 		}
 	}
-	if cfg.AHRS.Enabled && imuOK {
+	if !cfg.StreamRemoved("ahrs") && imuOK {
 		expect["ahrs"] = true
 	}
 
@@ -432,11 +440,17 @@ func missingDevices(in GatherIn, cfg *config.Config) []string {
 	if mag == "" {
 		mag = pod.DefaultDeviceName(wire.SensorMag)
 	}
-	if cfg.Compass.Enabled && fresh(mag) {
+	if !cfg.StreamRemoved("compass") && fresh(mag) {
 		expect["compass"] = true
 	}
-	if fresh("ms4525") {
+	if fresh("ms4525") && !cfg.StreamRemoved("airspeed") && !cfg.StreamRemoved("ms4525") {
 		expect["airspeed"] = true
+	}
+
+	for name := range expect {
+		if cfg.StreamRemoved(name) {
+			delete(expect, name)
+		}
 	}
 
 	var missing []string
@@ -502,9 +516,19 @@ func worst(checks []Check, missing []string) *Check {
 	return nil
 }
 
-func energy(u ups.Snapshot, p pod.LinkStats) Energy {
-	e := Energy{UPS: "-", POD: "-"}
-	if u.Enabled && u.Present {
+func energy(cfg *config.Config, u ups.Snapshot, p pod.LinkStats) Energy {
+	e := Energy{}
+	if cfg.StreamRemoved("ups") {
+		e.UPS = ""
+	} else {
+		e.UPS = "-"
+	}
+	if cfg.StreamRemoved(config.PodDeviceName) {
+		e.POD = ""
+	} else {
+		e.POD = "-"
+	}
+	if e.UPS != "" && u.Present {
 		onBatt := u.PLDOk && !u.ACOk
 		if !onBatt && u.PLDOk {
 			e.UPS = "AC"
@@ -513,8 +537,11 @@ func energy(u ups.Snapshot, p pod.LinkStats) Energy {
 		} else if u.SocPct > 0 {
 			e.UPS = formatPct(u.SocPct)
 		}
-	} else if u.Enabled {
+	} else if e.UPS != "" {
 		e.UPS = "?"
+	}
+	if e.POD == "" {
+		return e
 	}
 	if p.HasBatteryTelemetry && p.BatteryGaugeLearned && p.BatteryTimeRemainS > 0 {
 		e.POD = formatHours(float64(p.BatteryTimeRemainS))
