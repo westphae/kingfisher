@@ -9,7 +9,7 @@ from pathlib import Path
 
 from analysis.engine.format import format_review, format_summary
 from analysis.engine.limits import load_limits
-from analysis.engine.run import review_all, review_db, review_jpi_flight
+from analysis.engine.run import review_all, review_jpi_flight, review_session
 from analysis.engine.summary import summarize
 from analysis.jpi.duplicates import flag_sessions
 from analysis.jpi.parse import ParseError, parse_file
@@ -85,8 +85,12 @@ def cmd_engine(args: argparse.Namespace) -> int:
         if not path.is_file():
             print(f"flight db not found: {path}", file=sys.stderr)
             return 2
-        review = review_db(path, limits, cache)
-        _emit(review, args.json)
+        reviews = review_session(path, limits, cache, flights_dir=path.parent)
+        if args.json and len(reviews) != 1:
+            print(json.dumps(reviews, indent=2, allow_nan=False))
+        else:
+            for review in reviews:
+                _emit(review, args.json)
         return 0
     if args.jpi is not None:
         path = Path(args.jpi)

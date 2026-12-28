@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from analysis.clockalign import load_clock
 from analysis.engine.stats import haversine_m
 from analysis.jpi.parse import Flight
 
@@ -52,6 +53,12 @@ class Trace:
     segment: np.ndarray | None = None
     # EDM fuel pressure, psi. None when the download did not record it.
     fp: np.ndarray | None = None
+    # True when ``t`` / ``t_ns`` are already on the final wall clock.
+    clock_aligned: bool = False
+    # Clock-corrected flight start, ISO-8601 UTC, used as the review key.
+    flight_start: str | None = None
+    # Kingfisher recordings that contributed series to this trace.
+    sessions: tuple[str, ...] = ()
 
     def slice(self, idx: np.ndarray) -> "Trace":
         """Rows of one capture, for phase logic that must not cross a gap."""
@@ -85,6 +92,9 @@ class Trace:
             jpi_flight_id=self.jpi_flight_id,
             capture_id=cap,
             fp=cut(self.fp),
+            clock_aligned=self.clock_aligned,
+            flight_start=self.flight_start,
+            sessions=self.sessions,
         )
 
     @property
@@ -233,6 +243,9 @@ def from_columns(
     jpi_flight_id: int | None = None,
     capture_id: np.ndarray | None = None,
     fp=None,
+    clock_aligned: bool = False,
+    flight_start: str | None = None,
+    sessions: tuple[str, ...] | list[str] = (),
 ) -> Trace:
     ias = None if ias_kt is None else np.asarray(ias_kt, dtype=np.float64)
     gs = None if gs_kt is None else np.asarray(gs_kt, dtype=np.float64)
@@ -261,6 +274,9 @@ def from_columns(
         capture_id=None if capture_id is None else np.asarray(capture_id, dtype=object),
         segment=segment_ids(np.asarray(t, dtype=np.float64), None if capture_id is None else np.asarray(capture_id, dtype=object)),
         fp=_usable(fp),
+        clock_aligned=clock_aligned,
+        flight_start=flight_start,
+        sessions=tuple(sessions),
     )
 
 
@@ -309,7 +325,69 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
 
 
-def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
+def _align_ns(model, ts_ns: np.ndarray) -> np.ndarray:
+    if model is None or not model.needs_align:
+        return ts_ns
+    out = np.empty(ts_ns.shape, dtype=np.int64)
+    for i, raw in enumerate(ts_ns):
+        out[i] = int(model.align_ts_ns(int(raw)))
+    return out
+
+
+def _align_rows(model, rows: list) -> list:
+    if model is None or not model.needs_align or not rows:
+        return rows
+    aligned = []
+    for row in rows:
+        aligned.append((int(model.align_ts_ns(int(row[0]))),) + tuple(row[1:]))
+    aligned.sort(key=lambda r: r[0])
+    return aligned
+
+
+def _merge_series(parts: list[list]) -> list:
+    rows = [row for part in parts for row in part]
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
+def _iso_utc(ts_ns: int) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(ts_ns / 1e9, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def capture_ids(conn: sqlite3.Connection) -> list[str]:
+    """Capture ids in this DB, from metadata when present, else the table."""
+    if _table_exists(conn, "metadata"):
+        row = conn.execute(
+            "SELECT value FROM metadata WHERE key='jpi_edm930_capture_ids'"
+        ).fetchone()
+        if row and row[0]:
+            ids = [part for part in str(row[0]).split(",") if part]
+            if ids:
+                return ids
+    if not _table_exists(conn, _SERIES_TABLE):
+        return []
+    cols = _columns(conn, _SERIES_TABLE)
+    if "capture_id" not in cols:
+        n = conn.execute(f'SELECT COUNT(*) FROM "{_SERIES_TABLE}"').fetchone()[0]
+        return ["jpi"] if n else []
+    return [
+        str(r[0])
+        for r in conn.execute(
+            f'SELECT DISTINCT capture_id FROM "{_SERIES_TABLE}" '
+            "WHERE capture_id IS NOT NULL AND capture_id != '' ORDER BY 1"
+        )
+    ]
+
+
+def from_connection(
+    conn: sqlite3.Connection,
+    session: str,
+    *,
+    capture_id: str | None = None,
+    kingfisher: list[tuple[str, sqlite3.Connection]] | None = None,
+) -> Trace | None:
     if not _table_exists(conn, _SERIES_TABLE):
         return None
     cols = _columns(conn, _SERIES_TABLE)
@@ -339,13 +417,18 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
         return None
     if "capture_id" in cols:
         select.append("capture_id")
-    rows = conn.execute(
-        f'SELECT {", ".join(select)} FROM "{_SERIES_TABLE}" ORDER BY ts_ns'
-    ).fetchall()
+    sql = f'SELECT {", ".join(select)} FROM "{_SERIES_TABLE}"'
+    params: tuple = ()
+    if capture_id is not None and "capture_id" in cols:
+        sql += " WHERE capture_id = ?"
+        params = (capture_id,)
+    sql += " ORDER BY ts_ns"
+    rows = conn.execute(sql, params).fetchall()
     if not rows:
         return None
     idx = {name: i for i, name in enumerate(select)}
-    t_ns = _col(rows, idx["ts_ns"]).astype(np.int64)
+    clock = load_clock(conn)
+    t_ns = _align_ns(clock, _col(rows, idx["ts_ns"]).astype(np.int64))
     t = t_ns.astype(np.float64) / 1e9
     n = len(rows)
     blank = _empty_like(n)
@@ -361,61 +444,16 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
     hp = _col(rows, idx["hp_pct"]) if "hp_pct" in idx else None
     fp = _col(rows, idx["fuel_press_psi"]) if "fuel_press_psi" in idx else None
 
-    alt_ft = None
-    alt_source = None
-    if _table_exists(conn, "press_alt"):
-        pcols = _columns(conn, "press_alt")
-        pcol = "pressure_alt_ft" if "pressure_alt_ft" in pcols else None
-        if pcol is None and "indicated_alt_ft" in pcols:
-            pcol = "indicated_alt_ft"
-        if pcol is not None:
-            prows = conn.execute(
-                f'SELECT ts_ns, "{pcol}" FROM press_alt WHERE "{pcol}" IS NOT NULL ORDER BY ts_ns'
-            ).fetchall()
-            if len(prows) >= 2:
-                pt = np.array([r[0] / 1e9 for r in prows])
-                py = np.array([r[1] for r in prows], dtype=np.float64)
-                alt_ft = _interp(pt, py, t)
-                alt_source = f"press_alt.{pcol}"
-    if alt_ft is None and _table_exists(conn, "gps") and "alt_msl" in _columns(conn, "gps"):
-        grows = conn.execute(
-            "SELECT ts_ns, alt_msl FROM gps WHERE alt_msl IS NOT NULL ORDER BY ts_ns"
-        ).fetchall()
-        if len(grows) >= 2:
-            gt = np.array([r[0] / 1e9 for r in grows])
-            gy = np.array([r[1] for r in grows], dtype=np.float64) * _M_TO_FT
-            alt_ft = _interp(gt, gy, t)
-            alt_source = "gps.alt_msl"
-
-    gs = None
-    gs_source = None
-    if _table_exists(conn, "gps") and "gs" in _columns(conn, "gps"):
-        grows = conn.execute(
-            "SELECT ts_ns, gs FROM gps WHERE gs IS NOT NULL ORDER BY ts_ns"
-        ).fetchall()
-        if len(grows) >= 2:
-            gt = np.array([r[0] / 1e9 for r in grows])
-            gy = np.array([r[1] for r in grows], dtype=np.float64) * _MPS_TO_KT
-            gs = _interp(gt, gy, t)
-            gs_source = "gps.gs"
+    kf_sources = kingfisher if kingfisher is not None else [(session, conn)]
+    alt_ft, alt_source = _altitude_from(kf_sources, t)
+    gs, gs_source = _groundspeed_from(kf_sources, t)
     if gs is None and "lat_deg" in idx and "lon_deg" in idx:
         gs = _gs_from_track(t, _col(rows, idx["lat_deg"]), _col(rows, idx["lon_deg"]))
         gs_source = "jpi lat/lon" if gs is not None else None
+    ias = _ias_from(kf_sources, t)
 
-    ias = None
-    if _table_exists(conn, "airspeed") and "ias_kt" in _columns(conn, "airspeed"):
-        arows = conn.execute(
-            "SELECT ts_ns, ias_kt FROM airspeed WHERE ias_kt IS NOT NULL ORDER BY ts_ns"
-        ).fetchall()
-        if len(arows) >= 2:
-            at = np.array([r[0] / 1e9 for r in arows])
-            ay = np.array([r[1] for r in arows], dtype=np.float64)
-            # A stuck zero is "no indication", not a real IAS of 0.
-            ay = np.where(ay > 1.0, ay, np.nan)
-            ias = _interp(at, ay, t)
-
-    flight_id = None
-    if _table_exists(conn, "metadata"):
+    flight_id = _flight_id_of(capture_id)
+    if flight_id is None and _table_exists(conn, "metadata"):
         row = conn.execute(
             "SELECT value FROM metadata WHERE key='jpi_edm930_flight_id'"
         ).fetchone()
@@ -425,6 +463,8 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
             except ValueError:
                 flight_id = None
 
+    start = _iso_utc(int(t_ns[0])) if n else None
+    sessions = tuple(name for name, _c in kf_sources)
     return from_columns(
         session=session,
         source="db",
@@ -452,7 +492,95 @@ def from_connection(conn: sqlite3.Connection, session: str) -> Trace | None:
             else None
         ),
         fp=fp,
+        clock_aligned=True,
+        flight_start=start,
+        sessions=sessions,
     )
+
+
+def _flight_id_of(capture_id: str | None) -> int | None:
+    if not capture_id or "#" not in capture_id:
+        return None
+    tail = capture_id.rsplit("#", 1)[-1]
+    try:
+        return int(tail)
+    except ValueError:
+        return None
+
+
+def _series_rows(conn: sqlite3.Connection, table: str, column: str) -> list:
+    if not _table_exists(conn, table) or column not in _columns(conn, table):
+        return []
+    rows = conn.execute(
+        f'SELECT ts_ns, "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL ORDER BY ts_ns'
+    ).fetchall()
+    return _align_rows(load_clock(conn), rows)
+
+
+def _altitude_from(sources: list[tuple[str, sqlite3.Connection]], t: np.ndarray):
+    press_parts = []
+    gps_parts = []
+    press_name = None
+    for _name, conn in sources:
+        if _table_exists(conn, "press_alt"):
+            pcols = _columns(conn, "press_alt")
+            pcol = "pressure_alt_ft" if "pressure_alt_ft" in pcols else None
+            if pcol is None and "indicated_alt_ft" in pcols:
+                pcol = "indicated_alt_ft"
+            if pcol is not None:
+                rows = _series_rows(conn, "press_alt", pcol)
+                if rows:
+                    press_parts.append(rows)
+                    press_name = f"press_alt.{pcol}"
+        grows = _series_rows(conn, "gps", "alt_msl")
+        if grows:
+            gps_parts.append([(ts, float(alt) * _M_TO_FT) for ts, alt in grows])
+    if press_parts:
+        rows = _merge_series(press_parts)
+        if len(rows) >= 2:
+            pt = np.array([r[0] / 1e9 for r in rows])
+            py = np.array([r[1] for r in rows], dtype=np.float64)
+            return _interp(pt, py, t), press_name
+    if gps_parts:
+        rows = _merge_series(gps_parts)
+        if len(rows) >= 2:
+            gt = np.array([r[0] / 1e9 for r in rows])
+            gy = np.array([r[1] for r in rows], dtype=np.float64)
+            return _interp(gt, gy, t), "gps.alt_msl"
+    return None, None
+
+
+def _groundspeed_from(sources: list[tuple[str, sqlite3.Connection]], t: np.ndarray):
+    parts = []
+    for _name, conn in sources:
+        rows = _series_rows(conn, "gps", "gs")
+        if rows:
+            parts.append([(ts, float(gs) * _MPS_TO_KT) for ts, gs in rows])
+    if not parts:
+        return None, None
+    rows = _merge_series(parts)
+    if len(rows) < 2:
+        return None, None
+    gt = np.array([r[0] / 1e9 for r in rows])
+    gy = np.array([r[1] for r in rows], dtype=np.float64)
+    return _interp(gt, gy, t), "gps.gs"
+
+
+def _ias_from(sources: list[tuple[str, sqlite3.Connection]], t: np.ndarray):
+    parts = []
+    for _name, conn in sources:
+        rows = _series_rows(conn, "airspeed", "ias_kt")
+        if rows:
+            parts.append(rows)
+    if not parts:
+        return None
+    rows = _merge_series(parts)
+    if len(rows) < 2:
+        return None
+    at = np.array([r[0] / 1e9 for r in rows])
+    ay = np.array([r[1] for r in rows], dtype=np.float64)
+    ay = np.where(ay > 1.0, ay, np.nan)
+    return _interp(at, ay, t)
 
 
 def from_flight(flight: Flight, session: str) -> Trace | None:

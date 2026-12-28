@@ -415,6 +415,10 @@
   }
 
   function renderEngine(review) {
+    if (review && Array.isArray(review.flights) && review.flights.length) {
+      renderEngineFlights(review.flights);
+      return;
+    }
     const overall = review.overall || "skip";
     const badge = document.getElementById("engineOverall");
     const counts = review.counts || {};
@@ -448,6 +452,39 @@
     ).join("") || `<li class="dim">No timestamped events.</li>`;
     engineBox._review = review;
   }
+
+  function renderEngineFlights(flights) {
+    const rank = { skip: 0, pass: 1, caution: 2, fail: 3 };
+    let worst = "skip";
+    for (const flight of flights) {
+      const status = flight.overall || "skip";
+      if ((rank[status] || 0) > (rank[worst] || 0)) worst = status;
+    }
+    const badge = document.getElementById("engineOverall");
+    badge.textContent = `${worst}  ${flights.length} flights`;
+    badge.className = "badge " + statusClass(worst);
+    document.getElementById("engineNotes").textContent =
+      flights.map((f) => f.flight_start || f.session || "").filter(Boolean).join("  ·  ");
+    document.getElementById("enginePhases").innerHTML = "";
+    document.getElementById("engineChecks").innerHTML =
+      `<thead><tr><th></th><th>Flight</th><th>Result</th><th>Start</th></tr></thead><tbody>` +
+      flights.map((f, i) => `<tr class="${statusClass(f.overall)}">
+        <td>${esc(f.overall || "")}</td>
+        <td><button type="button" class="ghost engineFlight" data-i="${i}">${esc(f.capture_id || f.session || ("flight " + (i + 1)))}</button></td>
+        <td>${esc((f.counts && `${f.counts.pass || 0} pass · ${f.counts.caution || 0} caution · ${f.counts.fail || 0} fail`) || "")}</td>
+        <td>${esc(f.flight_start || "")}</td>
+      </tr>`).join("") + `</tbody>`;
+    document.getElementById("engineEvents").innerHTML = "";
+    engineBox._review = flights[0];
+    engineBox._flights = flights;
+  }
+
+  document.getElementById("engineChecks").addEventListener("click", (e) => {
+    const b = e.target.closest(".engineFlight");
+    if (!b || !engineBox._flights) return;
+    const flight = engineBox._flights[Number(b.dataset.i)];
+    if (flight) renderEngine(flight);
+  });
 
   document.getElementById("enginePhases").addEventListener("click", (e) => {
     const b = e.target.closest(".phase");
