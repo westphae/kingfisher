@@ -37,7 +37,9 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #   8: 12/27/26 JPI rows already stored on the final clock are not shifted
 #      again; a raw download whose capture already has a DB review is not
 #      added as a second summary row.
-REVIEWER_VERSION = "8"
+#   9: 12/27/26 mag check sequence is B-L-B-R-B (both, left, both, right,
+#      both). Detection already split the two drops on the return to both.
+REVIEWER_VERSION = "9"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:

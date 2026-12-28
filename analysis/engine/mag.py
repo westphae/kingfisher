@@ -1,4 +1,4 @@
-"""Runup mag check: B-L-R-B at about 1500–1600 RPM.
+"""Runup mag check: B-L-B-R-B at about 1500–1600 RPM.
 
 AFMS-550 Rev K checks the magnetos at 1700 RPM; Eric's prop requires 1600
 (``mag_rpm_target``). His usual both-mags RPM is 1,500–1,600, held a few
@@ -123,7 +123,7 @@ def _score_window(tr: Trace, lim: Limits, i0: int, i1: int) -> MagCheck | None:
             confirmed.append((a, b, depth, rise))
     if not confirmed:
         return None
-    # Keep every confirmed drop in time order. Two is the usual B-L-R-B;
+    # Keep every confirmed drop in time order. Two is the usual B-L-B-R-B;
     # one is reported as a partial check rather than "not detected".
     confirmed = sorted(confirmed, key=lambda d: d[0])
     drops: list[MagDrop] = []
@@ -131,7 +131,7 @@ def _score_window(tr: Trace, lim: Limits, i0: int, i1: int) -> MagCheck | None:
         side = "L" if k == 0 else ("R" if k == 1 else f"M{k + 1}")
         drops.append(MagDrop(side=side, i0=a, i1=b, drop_rpm=depth, egt_rise=rise))
     if len(drops) >= 2:
-        pattern = "B-L-R-B"
+        pattern = "B-L-B-R-B"
         note = ""
     else:
         pattern = "partial"
@@ -171,7 +171,11 @@ def _baseline_rpm(tr: Trace, lim: Limits, i0: int, i1: int) -> float:
 
 
 def _dips(tr: Trace, i0: int, i1: int, baseline: float, lim: Limits) -> list[tuple[int, int, float]]:
-    """Return (i_start, i_end, depth_rpm) for each recovery. Do not merge L and R."""
+    """Return (i_start, i_end, depth_rpm) for each recovery. Do not merge L and R.
+
+    A dip ends when RPM returns toward the both-mags baseline, so the usual
+    B-L-B-R-B check is two separate drops with both-mags between them.
+    """
     rpm = tr.rpm
     t = tr.t
     out = []
