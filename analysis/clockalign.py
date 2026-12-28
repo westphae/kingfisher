@@ -93,6 +93,32 @@ class ClockModel:
             return ts_ns
         return ts_ns + (self.o_final - self.offset_at_sample(ts_ns))
 
+    def unalign_ts_ns(self, aligned_ns: int) -> int:
+        """Map a final-clock timestamp back onto the stored ``ts_ns`` clock.
+
+        Alignment fits against step-corrected Kingfisher series, so the
+        fitted JPI times are on the final wall clock. The table still has
+        to join GPS and the other streams on the timestamps those rows
+        were written with.
+        """
+        if not self.needs_align:
+            return aligned_ns
+        o_final = self.o_final
+        hits: list[int] = []
+        for m in self.maps:
+            stored = aligned_ns - (o_final - m.offset_ns)
+            if self.align_ts_ns(stored) == aligned_ns:
+                hits.append(stored)
+        if len(hits) == 1:
+            return hits[0]
+        if not hits:
+            return aligned_ns
+        # Prefer the mapping already on the final clock (stored == aligned).
+        for stored in hits:
+            if stored == aligned_ns:
+                return stored
+        return hits[-1]
+
     def aligned_sql(self, ts_expr: str) -> str:
         """SQL equivalent of :meth:`align_ts_ns` for a ``ts_ns`` column expr."""
         if not self.needs_align:
@@ -225,6 +251,56 @@ def aligned_sql(ts_expr: str, model: ClockModel | list[ClockMap]) -> str:
     if isinstance(model, list):
         model = ClockModel(maps=model)
     return model.aligned_sql(ts_expr)
+
+
+def corrected_start_ns(conn: sqlite3.Connection) -> int | None:
+    """Session open on the final wall clock.
+
+    ``_session.start_time`` is the Pi clock at open and is not rewritten
+    when chrony later steps. ``clock_true_start_utc`` is the recorder's
+    own correction when it has one; otherwise the start is aligned with
+    ``clock_offsets``.
+    """
+    from analysis.db import session_start_ns
+
+    meta_true = None
+    if "metadata" in list_tables(conn):
+        try:
+            row = conn.execute(
+                "SELECT value FROM metadata WHERE key='clock_true_start_utc'"
+            ).fetchone()
+        except sqlite3.Error:
+            row = None
+        if row and row[0]:
+            meta_true = str(row[0])
+    if meta_true:
+        try:
+            raw = meta_true.strip().replace("Z", "+00:00")
+            dt = datetime.fromisoformat(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp() * 1e9)
+        except ValueError:
+            pass
+    start = session_start_ns(conn)
+    if start is None:
+        return None
+    return load_clock(conn).align_ts_ns(int(start))
+
+
+def aligned_span(conn: sqlite3.Connection, table: str, column: str = "ts_ns") -> tuple[int, int] | None:
+    """MIN/MAX of ``column`` after ``clock_offsets`` alignment, as ns."""
+    if table not in list_tables(conn):
+        return None
+    model = load_clock(conn)
+    expr = model.aligned_sql(column)
+    try:
+        row = conn.execute(f'SELECT MIN({expr}), MAX({expr}) FROM "{table}"').fetchone()
+    except sqlite3.Error:
+        return None
+    if not row or row[0] is None:
+        return None
+    return int(row[0]), int(row[1])
 
 
 def inspect_clock(conn: sqlite3.Connection) -> ClockInfo:
