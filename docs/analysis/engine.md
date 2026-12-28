@@ -82,14 +82,16 @@ Defaults are AFMS Rev K where the supplement states a number:
   204 and 228 s. A long full-rich hold is measured in full. Without an
   altitude the old count is the fallback.
 - Mag check at 1600 RPM (the AFMS says 1700; Eric's prop requires 1600,
-  `mag_rpm_target`; both-mags is often 1,500–1,600), about 5 s per mag,
-  drop at most 150 RPM, the two sides within 50 RPM. One low EDM sample
-  counts as a drop. Short 2–4 s drops of 20–30 RPM count. EGT rise tells
-  a mag drop from the prop exercise (MAP rises as RPM falls). A second mag
-  that runs into the prop exercise still counts when EGT rises and MAP
-  stays flat; the following sample, where RPM drops further and EGT falls,
-  is the prop onset. One detected drop is reported as a partial check, not
-  as "not detected".
+  `mag_rpm_target`; both-mags is often 1,500–1,600). Eric usually does
+  B-L-B-R-B: both, left, both, right, both, about 5 s per mag, drop at
+  most 150 RPM, the two sides within 50 RPM. Detection treats the two
+  drops as separate when RPM returns to the both-mags baseline between
+  them. One low EDM sample counts as a drop. Short 2–4 s drops of 20–30
+  RPM count. EGT rise tells a mag drop from the prop exercise (MAP rises
+  as RPM falls). A second mag that runs into the prop exercise still
+  counts when EGT rises and MAP stays flat; the following sample, where
+  RPM drops further and EGT falls, is the prop onset. One detected drop
+  is reported as a partial check, not as "not detected".
 - Cruise wide open at 2500 RPM / 15.5–17.5 gph or 2300 RPM / 14.0–16.0 gph,
   never below 2300. Lean of peak at least 60°F, ideally 50–100. The red box
   is between 50°F lean of peak and 125°F rich of peak above 65% power.
@@ -195,11 +197,10 @@ the default path.
 
 `analysis-cache/engine/<capture>.json` plus `summary.json` and `state.json`.
 A flight is recomputed when any covering database mtime or size changes.
-After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 8
-on 12/27/26: measured 2500 RPM peak, mag, IAS, lean-find, takeoff FF/MAP,
-a second mag that runs into the prop onset, takeoff MAP at or below
-32.0 always passes, and JPI rows already on the final clock are not
-shifted again) or a limits change, an unchanged flight keeps its older
+After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 9
+on 12/27/26: mag check sequence named B-L-B-R-B; earlier version 8
+kept JPI rows already on the final clock from being shifted again)
+or a limits change, an unchanged flight keeps its older
 review and the run logs how many are stale; nothing automatic re-reads
 every flight DB. Refresh one
 flight with `engine --refresh-db <file>.db` (repeatable), or every flight
