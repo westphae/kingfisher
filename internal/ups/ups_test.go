@@ -94,6 +94,21 @@ func TestPollDegradesWithoutHardware(t *testing.T) {
 	}
 }
 
+func TestPollSkippedWhenDisabled(t *testing.T) {
+	m, hub := testMonitor(t,
+		func() (Gauge, error) { return &fakeGauge{v: 4.0, soc: 90}, nil },
+		func() (PLD, error) { return &fakePLD{ac: true}, nil },
+	)
+	m.holder.Set(&config.Config{UPS: config.UPS{Enabled: false}})
+	m.poll()
+	if _, ok := hub.SnapshotNow().Devices[Device]; ok {
+		t.Fatal("disabled UPS published a sample")
+	}
+	if m.Status().Enabled {
+		t.Fatal("status should report disabled")
+	}
+}
+
 // A gauge read error drops the handle so the next cycle re-probes, and the
 // snapshot stops claiming presence rather than reporting the stale reading.
 func TestReadErrorDropsGauge(t *testing.T) {

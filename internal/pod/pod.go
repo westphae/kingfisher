@@ -431,6 +431,9 @@ func (c *Client) onBatch(b wire.SampleBatch) {
 			TsNs:     readingNs,
 			Values:   values,
 		}
+		if c.cfg != nil && c.cfg.Get().StreamRemoved(dev) {
+			continue
+		}
 		c.hub.Publish(sm)
 		if c.buf != nil {
 			c.buf.Append(sm)

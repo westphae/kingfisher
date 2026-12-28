@@ -114,6 +114,9 @@ func AirspeedFromHub(ctx context.Context, holder *config.Holder, hub *live.Hub, 
 			settings = airspeedSettingsFrom(holder.Get().Airspeed)
 			proc.emaInit = false
 		case <-t.C:
+			if holder.Get().StreamRemoved(airspeedDeviceName) {
+				continue
+			}
 			snap := hub.SnapshotNow()
 			dpPa, pitotTempC, ok := findPitot(snap)
 			if !ok {

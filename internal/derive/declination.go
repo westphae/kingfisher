@@ -8,6 +8,7 @@ import (
 	"github.com/westphae/geomag/pkg/egm96"
 	"github.com/westphae/geomag/pkg/wmm"
 
+	"github.com/westphae/kingfisher/internal/config"
 	"github.com/westphae/kingfisher/internal/gps"
 	"github.com/westphae/kingfisher/internal/live"
 	"github.com/westphae/kingfisher/internal/store"
@@ -16,7 +17,7 @@ import (
 // DeclinationFromGPS samples the latest GPS fix once per second and
 // publishes the WMM-derived magnetic declination on the "geo" virtual
 // device.
-func DeclinationFromGPS(ctx context.Context, gpsc *gps.Client, hub *live.Hub, buf *store.Buffer) {
+func DeclinationFromGPS(ctx context.Context, holder *config.Holder, gpsc *gps.Client, hub *live.Hub, buf *store.Buffer) {
 	model := wmm.Default()
 	if model == nil {
 		log.Printf("derive: wmm.Default returned nil — declination disabled")
@@ -29,6 +30,9 @@ func DeclinationFromGPS(ctx context.Context, gpsc *gps.Client, hub *live.Hub, bu
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if holder != nil && holder.Get().StreamRemoved("geo") {
+				continue
+			}
 			fix := gpsc.LastFix()
 			if !fix.HasFix {
 				continue

@@ -68,40 +68,89 @@ func New(holder *config.Holder, hub *live.Hub, buf *store.Buffer, st *store.Stor
 
 // Status returns the latest snapshot for /api/status.
 func (m *Monitor) Status() Snapshot {
+	if m == nil || m.holder == nil || !m.holder.Get().UPS.Enabled {
+		return Snapshot{Enabled: false}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.snap
+	s.Enabled = true
 	if m.lastSampleNs > 0 {
 		s.SampleAgeS = float64(time.Now().UnixNano()-m.lastSampleNs) / 1e9
 	}
 	return s
 }
 
-// Run polls until ctx or stop is cancelled.
+// Run polls until ctx or stop is cancelled. The X1200 path stays in the
+// binary; ups.enabled only starts or pauses sampling so a live disable
+// stops recording and a later re-enable resumes without a restart.
 func (m *Monitor) Run(ctx context.Context, stop <-chan struct{}) {
-	cfg := m.holder.Get().UPS
-	if !cfg.Enabled {
-		log.Printf("ups: disabled")
-		return
-	}
-	rate := cfg.RateHzEffective()
-	log.Printf("ups: X1200 monitor at %.2f Hz (recording only; poweroff owned by x120x driver + UPower at %.0f%% SOC)",
-		rate, cfg.PoweroffSocEffective())
-	ticker := time.NewTicker(hzDur(rate))
-	defer ticker.Stop()
-	defer m.closeAll()
 	reload := m.holder.Subscribe()
+	defer m.closeAll()
+	var ticker *time.Ticker
+	stopTicker := func() {
+		if ticker != nil {
+			ticker.Stop()
+			ticker = nil
+		}
+	}
+	defer stopTicker()
 
-	m.poll()
+	start := func() {
+		cfg := m.holder.Get().UPS
+		rate := cfg.RateHzEffective()
+		log.Printf("ups: X1200 monitor at %.2f Hz (recording only; poweroff owned by x120x driver + UPower at %.0f%% SOC)",
+			rate, cfg.PoweroffSocEffective())
+		stopTicker()
+		ticker = time.NewTicker(hzDur(rate))
+		m.poll()
+	}
+	pause := func() {
+		stopTicker()
+		m.closeAll()
+		m.mu.Lock()
+		m.snap = Snapshot{Enabled: false}
+		m.lastSampleNs = 0
+		m.mu.Unlock()
+		if m.hub != nil {
+			m.hub.Forget(Device)
+		}
+		log.Printf("ups: disabled")
+	}
+
+	if m.holder.Get().UPS.Enabled {
+		start()
+	} else {
+		pause()
+	}
 	for {
+		var tick <-chan time.Time
+		if ticker != nil {
+			tick = ticker.C
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-stop:
 			return
 		case <-reload:
-			ticker.Reset(hzDur(m.holder.Get().UPS.RateHzEffective()))
-		case <-ticker.C:
+			cfg := m.holder.Get().UPS
+			if !cfg.Enabled {
+				if ticker != nil {
+					pause()
+				}
+				continue
+			}
+			if ticker == nil {
+				start()
+				continue
+			}
+			ticker.Reset(hzDur(cfg.RateHzEffective()))
+		case <-tick:
+			if !m.holder.Get().UPS.Enabled {
+				pause()
+				continue
+			}
 			m.poll()
 		}
 	}
@@ -219,6 +268,9 @@ func (m *Monitor) poll() {
 	if !math.IsNaN(v.timeRemainingS) {
 		vals["time_remaining_s"] = v.timeRemainingS
 	}
+	if !cfg.Enabled {
+		return
+	}
 	sm := live.Sample{Device: Device, TsNs: nowNs, Values: vals}
 	m.hub.Publish(sm)
 	if m.buf != nil {
@@ -256,7 +308,6 @@ func (m *Monitor) closeAll() {
 		m.pld = nil
 	}
 }
-
 
 func jsonNum(v uint16) string {
 	b, _ := json.Marshal(v)

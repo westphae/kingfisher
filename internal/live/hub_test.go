@@ -19,6 +19,20 @@ func TestPublishStampsRecvMonoNs(t *testing.T) {
 	}
 }
 
+func TestForgetDropsLatestSample(t *testing.T) {
+	h := NewHub()
+	h.Publish(Sample{Device: "ups", TsNs: 1, Values: map[string]float64{"soc_pct": 50}})
+	h.Publish(Sample{Device: "gps", TsNs: 2, Values: map[string]float64{"fix": 3}})
+	h.Forget("ups")
+	snap := h.SnapshotNow()
+	if _, ok := snap.Devices["ups"]; ok {
+		t.Fatal("forgotten ups still in snapshot")
+	}
+	if _, ok := snap.Devices["gps"]; !ok {
+		t.Fatal("gps should remain")
+	}
+}
+
 func TestPublishKeepsExplicitRecvMonoNs(t *testing.T) {
 	h := NewHub()
 	h.Publish(Sample{Device: "gps", TsNs: time.Now().UnixNano(), RecvMonoNs: 42})

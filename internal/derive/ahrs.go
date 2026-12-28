@@ -52,6 +52,9 @@ func AHRSFromHub(ctx context.Context, holder *config.Holder, rateHz float64, hub
 			var magCfg *config.Compass
 			if holder != nil {
 				c := holder.Get()
+				if c.StreamRemoved("ahrs") {
+					continue
+				}
 				magCfg = &c.Compass
 			}
 			snap := hub.SnapshotNow()

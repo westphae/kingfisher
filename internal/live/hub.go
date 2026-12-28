@@ -50,6 +50,17 @@ func NewHub() *Hub {
 	}
 }
 
+// Forget drops the latest sample for device so a stream that config has
+// turned off does not linger in snapshots, health, or derived inputs.
+func (h *Hub) Forget(device string) {
+	if h == nil || device == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(h.latest, device)
+	h.mu.Unlock()
+}
+
 // Publish stores `s` as the latest sample for its device. It does not block
 // on subscriber channels.
 func (h *Hub) Publish(s Sample) {

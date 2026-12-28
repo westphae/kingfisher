@@ -65,7 +65,7 @@ func (e *Engine) run(ctx context.Context, hub *live.Hub, gpsc *gps.Client, buf *
 	defer t.Stop()
 	for {
 		cfg := e.holder.Get()
-		if !cfg.Compass.Enabled {
+		if cfg.StreamRemoved("compass") {
 			select {
 			case <-ctx.Done():
 				return
