@@ -188,6 +188,12 @@ many are stale; nothing automatic re-reads every flight DB. Refresh one
 flight with `engine --refresh-db <file>.db` (repeatable), or every flight
 with `engine --all`. The hourly ingest uses `engine --changed`, which
 reuses cached reviews and finishes in seconds when nothing is new.
+A version-3 cache still has one review per DB. Refreshing a recording
+that held several flights, or one half of a split flight, also refreshes
+the other captures that old combined row covered, so the summary keeps
+one row per flight and does not bring back the matching raw JPI rows.
+The old `<session>.db.json` cache file is removed once those captures
+have been rewritten.
 
 Cruise power's full-throttle check compares cruise MAP with the highest MAP
 seen above 2500 RPM in climb and cruise (never takeoff, so a takeoff
