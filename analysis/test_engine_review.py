@@ -577,15 +577,44 @@ class ReviewTests(unittest.TestCase):
         review = review_trace(runup(1510, 1475, 1470), Limits())
         self.assertEqual(_status(review, "mag_check"), "pass")
 
-    def test_one_mag_drop_is_reported(self):
+    def test_second_mag_before_prop_onset_is_detected(self):
+        # F347: first mag 1547, back to both 1581, second mag 1569 with EGT
+        # rising and MAP flat, then 1486 with EGT falling into the prop pull.
         rpm = np.array(
             [1100, 1411, 1579, 1591, 1590, 1547, 1581, 1569, 1486, 1298, 1200],
             dtype=float,
         )
         n = rpm.size
-        egt = np.linspace(1130, 1270, n)[:, None] * np.ones((1, 6))
-        egt[5, :] += 30
+        egt = np.array(
+            [1130, 1169, 1197, 1214, 1228, 1265, 1267, 1287, 1273, 1270, 1220],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
         mp = np.array([14.4, 14.6, 14.9, 14.9, 14.9, 15.3, 15.3, 15.3, 15.4, 17.5, 14.0])
+        tr = _trace([
+            (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertEqual(mag.drops[0].i0, 5)
+        self.assertEqual(mag.drops[1].i0, 7)
+        self.assertLess(mag.drops[1].drop_rpm, 40)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+    def test_one_mag_drop_is_reported(self):
+        # F352: one mag, then the prop onset. The onset is not a second mag.
+        rpm = np.array(
+            [1100, 1411, 1583, 1586, 1586, 1560, 1558, 1439, 1361, 1200],
+            dtype=float,
+        )
+        n = rpm.size
+        egt = np.array(
+            [1130, 1169, 1180, 1199, 1199, 1232, 1251, 1243, 1245, 1220],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
+        mp = np.array([14.4, 14.6, 15.4, 15.4, 15.4, 15.4, 15.6, 16.0, 17.4, 14.0])
         tr = _trace([
             (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
             _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
@@ -598,6 +627,30 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(check["status"], "caution")
         self.assertIn("drop", check["observed"])
         self.assertNotEqual(check["observed"], "not detected")
+
+    def test_second_mag_into_prop_stays_a_drop(self):
+        # F350: second mag is the 1514 RPM sample. The 1572 sample before it
+        # is only 8 RPM down, so 1514 is not discarded as prop onset.
+        rpm = np.array(
+            [1100, 1499, 1584, 1567, 1559, 1557, 1580, 1572, 1514, 1397, 1200],
+            dtype=float,
+        )
+        n = rpm.size
+        egt = np.array(
+            [1130, 1135, 1159, 1169, 1183, 1209, 1204, 1220, 1211, 1210, 1190],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
+        mp = np.array([14.4, 14.8, 14.9, 14.9, 14.9, 14.9, 14.6, 14.6, 14.9, 16.1, 14.0])
+        tr = _trace([
+            (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertEqual(mag.drops[1].i0, 8)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
 
     def test_ias_erratic_or_near_zero_is_skipped_per_climb(self):
         tr = _textbook()

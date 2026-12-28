@@ -186,6 +186,11 @@ def _dips(tr: Trace, i0: int, i1: int, baseline: float, lim: Limits) -> list[tup
             # A mag drop that runs into the prop exercise ends where MAP rises.
             if _prop_step(tr, j + 1, lim):
                 break
+            # F347: 1569 is the second mag (EGT rises, MAP flat). The next
+            # sample, 1486, drops further with EGT falling and is the prop
+            # onset. Do not fold that sample into the mag dip.
+            if _prop_onset(tr, j, j + 1, baseline, lim):
+                break
             j += 1
             deepest = max(deepest, baseline - float(rpm[j]))
         dur = float(t[j] - t[i]) if j > i else 0.0
@@ -207,20 +212,48 @@ def _prop_step(tr: Trace, i: int, lim: Limits) -> bool:
     )
 
 
-def _prop_entry(tr: Trace, a: int, b: int, baseline: float, lim: Limits) -> bool:
-    """A deep RPM drop that leads into the prop cycle is not a mag drop.
+def _prop_onset(tr: Trace, mag_i: int, nxt: int, baseline: float, lim: Limits) -> bool:
+    """True when ``nxt`` is the prop exercise starting after a mag sample.
 
-    F352's 1560 mag drop is about 27 RPM. The following 1439 RPM sample is
-    the prop pull. F350's second mag drop is about 66 RPM and stays a mag.
+    The mag sample itself is already a drop of at least ``mag_drop_min_rpm``.
+    The onset drops RPM further, EGT stops rising, and MAP is flat until
+    the prop pull. F350's 1572 RPM sample is only 8 RPM down, so the
+    following 1514 RPM sample stays the second mag.
     """
-    depth = baseline - float(np.nanmin(tr.rpm[a:b]))
-    if depth < 90.0:
+    if nxt >= tr.n or mag_i < 0 or not np.isfinite(baseline):
         return False
-    nxt = b if b < tr.n else b - 1
-    map_up = _map_rose(tr, a, min(tr.n, b + 1), lim) or _map_rose(tr, a, b, lim)
-    rpm_falls = nxt < tr.n and np.isfinite(tr.rpm[nxt]) and tr.rpm[b - 1] - tr.rpm[nxt] >= 40.0
-    # A mag drop may be as large as 150 RPM. Depth alone is not the prop cycle.
-    return bool(map_up or rpm_falls)
+    if not (np.isfinite(tr.rpm[mag_i]) and np.isfinite(tr.rpm[nxt])):
+        return False
+    if baseline - float(tr.rpm[mag_i]) < lim.mag_drop_min_rpm:
+        return False
+    if tr.rpm[mag_i] - tr.rpm[nxt] < 40.0:
+        return False
+    egt_now = float(np.nanmean(tr.egt[mag_i])) if np.isfinite(tr.egt[mag_i]).any() else float("nan")
+    egt_nxt = float(np.nanmean(tr.egt[nxt])) if np.isfinite(tr.egt[nxt]).any() else float("nan")
+    egt_falling = np.isfinite(egt_now) and np.isfinite(egt_nxt) and egt_nxt < egt_now - 2.0
+    leads_to_prop = nxt + 1 < tr.n and _prop_step(tr, nxt + 1, lim)
+    map_flat = not (
+        np.isfinite(tr.map_inhg[nxt])
+        and np.isfinite(tr.map_inhg[mag_i])
+        and tr.map_inhg[nxt] - tr.map_inhg[mag_i] >= lim.mag_prop_map_rise_inhg
+    )
+    return bool(egt_falling and leads_to_prop and map_flat)
+
+
+def _prop_entry(tr: Trace, a: int, b: int, baseline: float, lim: Limits) -> bool:
+    """The prop exercise onset is not a mag drop.
+
+    F347's 1486 RPM sample follows the second mag, EGT is falling, and the
+    next sample is the prop pull. F350's second mag is the low sample itself
+    and stays a mag even though the prop pull is the next sample.
+    """
+    if a <= 0 or b <= a:
+        return False
+    # Onset: this dip starts on a sample that already dropped further after
+    # a mag, EGT is falling, and the following sample is the prop pull.
+    if _prop_onset(tr, a - 1, a, baseline, lim) and b == a + 1:
+        return True
+    return False
 
 
 def _both_held(tr: Trace, dip_start: int, baseline: float, i0: int) -> bool:

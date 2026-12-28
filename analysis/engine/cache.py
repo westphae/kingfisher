@@ -30,7 +30,9 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #   5: 12/27/26 scoring: measured 2500 RPM peak TIT 1580°F, full level-off
 #      hold, short mag drops at 1500–1600 RPM, per-segment IAS, lean-find
 #      at steady power, lean takeoff start, brief MAP overshoot.
-REVIEWER_VERSION = "5"
+#   6: 12/27/26 F347 second mag: a short drop with EGT rising and MAP flat
+#      counts even when the next sample is the prop onset.
+REVIEWER_VERSION = "6"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:
