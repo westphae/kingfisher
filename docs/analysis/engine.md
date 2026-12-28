@@ -230,6 +230,24 @@ To refresh them, run this by hand (it parses all ~300 files):
 uv run --project analysis python scripts/analyze_flights.py engine --resync-jpi
 ```
 
+The first run after the per-file cache was added seeded each entry from
+the previous summary. Those rows omitted flights that were DB-backed at
+the time, so a seeded file can list no flights even though the download
+still holds them. If a later ingest retry drops a capture from the DB,
+`engine --changed` re-parses only that download and the uncovered flight
+comes back as a JPI-only review. To repair one file whose capture is
+already gone from `state.json`, name it:
+
+```
+uv run --project analysis python scripts/analyze_flights.py engine --changed --refresh-jpi U261112.JPI
+```
+
+`--refresh-jpi` is repeatable and does not parse the other raw files.
+Two flights in one download stay two reviews even when the gap between
+them is under the 15 min JPI clock window (F342 then F343 on 12/10/26).
+The same flight in overlapping downloads, and a raw flight whose capture
+already has a DB review, are still suppressed.
+
 Engine traces are scored on the step-corrected clock (`clock_offsets`:
 `ts_aligned = ts_ns + (o_final − o_at_sample)`). `_session.start_time` is
 not rewritten when chrony steps, so matching, separation, and labels use
