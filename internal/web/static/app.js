@@ -20,6 +20,7 @@ const state = {
   powerOffAvailable: false,
   config: null,
   removedStreams: new Set(),
+  removedStreamsReady: false,
 };
 
 const viewOverviewEl = document.getElementById('viewOverview');
@@ -106,24 +107,23 @@ function applyDeviceLocation(name, loc) {
   state.deviceLocation.set(name, loc);
 }
 
+function configLooksLoaded(cfg) {
+  return !!(window.KFRemoved && KFRemoved.configLooksLoaded(cfg));
+}
+
+function rememberConfig(cfg) {
+  if (!configLooksLoaded(cfg)) return false;
+  state.config = cfg;
+  if (window.KFSmooth) KFSmooth.setConfig(cfg.display);
+  pruneRemovedDevices();
+  return true;
+}
+
 function streamRemoved(name) {
-  if (!name || name === 'pod') return name === 'pod' && state.removedStreams.has('pod');
-  if (state.removedStreams.has(name)) return true;
-  const cfg = state.config;
-  if (!cfg) return false;
-  if (name === 'ups') return !(cfg.ups && cfg.ups.enabled);
-  if (name === 'system') return !!(cfg.system && cfg.system.enabled === false);
-  if (name === 'ahrs') return !(cfg.ahrs && cfg.ahrs.enabled);
-  if (name === 'compass') return !(cfg.compass && cfg.compass.enabled);
-  const devices = cfg.devices || {};
-  if (devices[name] && devices[name].enabled === false) return true;
-  for (const [kernel, d] of Object.entries(devices)) {
-    const stream = (d && d.alias) ? d.alias : ((kernel === 'bmp580' || (kernel.startsWith('bmp580'))) ? 'bmp581@hub' : kernel);
-    if (stream === name && d && d.enabled === false) return true;
+  if (window.KFRemoved) {
+    return KFRemoved.isRemoved(name, state.removedStreams, state.removedStreamsReady, state.config);
   }
-  if (['bmp581', 'mmc5983', 'ms4525', 'bq27441'].includes(name) && devices.pod && devices.pod.enabled === false) {
-    return true;
-  }
+  if (state.removedStreamsReady) return state.removedStreams.has(name);
   return false;
 }
 
@@ -516,7 +516,7 @@ function wireCompassSettings() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
     });
-    if (r.ok) state.config = await r.json();
+    if (r.ok) await loadConfig();
     const hint = document.getElementById('compassAlignHint');
     if (hint) hint.textContent = compassAlignReadinessText(compassAlignMethodEffective());
     const mountHint = document.getElementById('compassMountHint');
@@ -606,7 +606,7 @@ async function saveAirspeedSettings() {
     });
     const t = await r.text();
     if (!r.ok) throw new Error(t || r.statusText);
-    state.config = cfg;
+    rememberConfig(cfg);
     if (msg) msg.textContent = 'Settings saved.';
   } catch (e) {
     if (msg) msg.textContent = String(e.message || e);
@@ -645,7 +645,7 @@ function wireAirspeedSettings() {
         try { body = JSON.parse(t); } catch { /* plain-text error */ }
         if (!r.ok) throw new Error(body.error || t || r.statusText);
         const cfgR = await fetch('/api/config');
-        state.config = await cfgR.json();
+        if (cfgR.ok) rememberConfig(await cfgR.json());
         const zeroInp = document.getElementById('airspeedDpZero');
         if (zeroInp && body.dp_zero_pa != null) {
           zeroInp.value = Number(body.dp_zero_pa).toFixed(2);
@@ -746,8 +746,7 @@ async function saveSmoothSettings(device) {
     });
     const t = await r.text();
     if (!r.ok) throw new Error(t || r.statusText);
-    state.config = cfg;
-    KFSmooth.setConfig(cfg.display);
+    rememberConfig(cfg);
   } catch (e) {
     console.error('smooth settings save:', e);
   }
@@ -1681,7 +1680,10 @@ async function refreshStatus() {
     state.podLink = s.pod || null;
     state.clock = s.clock || null;
     state.ups = s.ups || null;
-    state.removedStreams = new Set(s.removed_streams || []);
+    if (Array.isArray(s.removed_streams)) {
+      state.removedStreams = new Set(s.removed_streams);
+      state.removedStreamsReady = true;
+    }
     pruneRemovedDevices();
     renderStatusChips();
   } catch {
@@ -1727,11 +1729,7 @@ async function loadIIODevices() {
 async function loadConfig() {
   try {
     const r = await fetch('/api/config');
-    if (r.ok) {
-      state.config = await r.json();
-      KFSmooth.setConfig(state.config?.display);
-      pruneRemovedDevices();
-    }
+    if (r.ok) rememberConfig(await r.json());
   } catch {}
 }
 
@@ -2235,6 +2233,7 @@ function wireUiTaps() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
     });
+    await loadConfig();
     if (hdrTailEl) hdrTailEl.textContent = cfg.aircraft || '';
     settingsDlg.close();
   });
