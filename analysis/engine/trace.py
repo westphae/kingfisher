@@ -189,20 +189,65 @@ def _gs_from_track(t: np.ndarray, lat: np.ndarray, lon: np.ndarray) -> np.ndarra
 
 
 def _ias_note(ias: np.ndarray | None, gs: np.ndarray | None) -> str:
+    """Whole-trace IAS quality. Climb scoring still judges each segment."""
     if ias is None:
         return "missing"
-    valid = ias[np.isfinite(ias) & (ias > 20.0) & (ias < 220.0)]
-    if valid.size < 30:
+    finite = ias[np.isfinite(ias)]
+    if finite.size < 30:
+        return "missing"
+    if float(np.nanmedian(finite)) < 20.0 and float(np.nanpercentile(finite, 95)) < 40.0:
         return "missing"
     if float(np.percentile(ias[np.isfinite(ias) & (ias > 0)], 95)) >= 200.0:
         return "saturated"
+    jumps = np.abs(np.diff(ias))
+    jumps = jumps[np.isfinite(jumps)]
+    if jumps.size >= 20 and float(np.percentile(jumps, 95)) >= 25.0:
+        return "erratic"
     if gs is not None:
-        both = np.isfinite(ias) & np.isfinite(gs) & (gs > 60.0) & (ias > 20.0)
+        both = np.isfinite(ias) & np.isfinite(gs) & (gs > 60.0)
         if int(both.sum()) > 30:
             gap = ias[both] - gs[both]
-            if float(np.median(gap)) > 40.0:
+            med = float(np.median(gap))
+            if med > 40.0 or med < -40.0:
                 return "inconsistent with groundspeed"
     return "ok"
+
+
+def ias_segment_usable(
+    ias: np.ndarray | None,
+    gs: np.ndarray | None,
+    i0: int,
+    i1: int,
+    *,
+    gs_gap_kt: float = 40.0,
+    jump_kt: float = 25.0,
+    near_zero_kt: float = 40.0,
+    sat_kt: float = 200.0,
+) -> tuple[bool, str]:
+    """Whether IAS on ``[i0, i1)`` can score a climb. One bad stretch stays local."""
+    if ias is None:
+        return False, "no IAS column"
+    sl = slice(i0, i1)
+    ia = np.asarray(ias[sl], dtype=np.float64)
+    finite = ia[np.isfinite(ia)]
+    if finite.size < 5:
+        return False, "no IAS"
+    if float(np.median(finite)) < near_zero_kt:
+        return False, "IAS near zero"
+    if float(np.percentile(finite, 95)) >= sat_kt:
+        return False, "saturated"
+    jumps = np.abs(np.diff(ia))
+    jumps = jumps[np.isfinite(jumps)]
+    if jumps.size >= 4 and (float(np.max(jumps)) >= jump_kt * 2 or float(np.percentile(jumps, 90)) >= jump_kt):
+        return False, "erratic IAS"
+    if gs is not None:
+        g = np.asarray(gs[sl], dtype=np.float64)
+        both = np.isfinite(ia) & np.isfinite(g) & (g > 60.0) & (ia > 20.0)
+        if int(both.sum()) >= 5:
+            gap = float(np.median(ia[both] - g[both]))
+            if abs(gap) > gs_gap_kt:
+                return False, "inconsistent with groundspeed"
+    return True, "ok"
 
 
 def _empty_like(n: int) -> dict:

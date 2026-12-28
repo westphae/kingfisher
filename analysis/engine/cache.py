@@ -27,10 +27,17 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #   4: 12/27/26 flight separation: one review per JPI capture, keyed by the
 #      clock-corrected start; a capture split across recordings is scored
 #      once from every covering DB; timestamps follow clock_offsets.
-#   5: 12/27/26 JPI rows already stored on the final clock are not shifted
+#   5: 12/27/26 scoring: measured 2500 RPM peak TIT 1580°F, full level-off
+#      hold, short mag drops at 1500–1600 RPM, per-segment IAS, lean-find
+#      at steady power, lean takeoff start, brief MAP overshoot.
+#   6: 12/27/26 F347 second mag: a short drop with EGT rising and MAP flat
+#      counts even when the next sample is the prop onset.
+#   7: 12/27/26 takeoff MAP at or below 32.0 always passes. The 29.6–32.0
+#      yellow-arc caution and cold-oil grace window are removed.
+#   8: 12/27/26 JPI rows already stored on the final clock are not shifted
 #      again; a raw download whose capture already has a DB review is not
 #      added as a second summary row.
-REVIEWER_VERSION = "5"
+REVIEWER_VERSION = "8"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:

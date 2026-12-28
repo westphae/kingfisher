@@ -25,11 +25,10 @@ from pathlib import Path
 # 15.7). Derived with
 # ``engine-peak --rpm 2300``. Eric confirmed it as his lean-find (11/28/26).
 #
-# 2500 RPM is provisional until it is flown: Eric's estimate is the 2300
-# peak fuel flow scaled by RPM, 16.2 × 2500/2300 = 17.6 gph. There is no
-# measured peak TIT, so it carries no ``tit_f``; the review measures lean of
-# peak by fuel flow under it and never fails on it. ``engine-peak --rpm 2500
-# --write`` after a 2500 RPM lean-find replaces the whole entry.
+# 2500 RPM: measured peak TIT 1,580°F. F345 (U261220.JPI#345) peaked at
+# 1,579°F at 15:53 CST 19 Dec 2026 near 8,600 ft; F344 peaked at 1,575°F
+# at 4,400 ft. Lean of peak is peak TIT minus cruise TIT, the same way
+# as 2300 RPM. ``engine-peak --rpm 2500 --write`` can replace the entry.
 _REF_PEAKS: dict = {
     "2300": {
         "tit_f": 1541.0,
@@ -40,9 +39,10 @@ _REF_PEAKS: dict = {
         "source": "JPI flight 306 (U260921.JPI) peak at 2026-08-30T16:47:54Z",
     },
     "2500": {
-        "ff_gph": 17.6,
-        "provisional": True,
-        "source": "estimated: 2300 RPM lean-find peak fuel flow 16.2 gph × 2500/2300 (no 2500 RPM lean-find yet)",
+        "tit_f": 1580.0,
+        "ff_gph": 17.1,
+        "map_inhg": 29.6,
+        "source": "measured 2500 RPM peak TIT 1580°F (F345 1579°F at 8,600 ft, 2026-12-19T21:53:10Z; F344 1575°F at 4,400 ft)",
     },
 }
 
@@ -61,7 +61,8 @@ class Limits:
     climb_ff_min: float = 22.0
     takeoff_rpm_min: float = 2500.0
     takeoff_map_min: float = 27.0
-    takeoff_ff_min: float = 24.0
+    # A lean takeoff roll (F343 ~22.5 gph) is still a takeoff. 24 gph missed it.
+    takeoff_ff_min: float = 20.0
     takeoff_min_s: float = 20.0
     takeoff_max_s: float = 75.0
     takeoff_agl_ft: float = 500.0
@@ -78,13 +79,17 @@ class Limits:
 
     # --- mag check: AFMS before-takeoff says 1700 RPM; Eric's prop needs 1600 ---
     mag_rpm_target: float = 1600.0
-    mag_rpm_lo: float = 1550.0
+    # Eric's both-mags RPM is often 1,500–1,600. 1550 missed F345 (~1,510).
+    mag_rpm_lo: float = 1480.0
     mag_rpm_hi: float = 1900.0
-    mag_drop_min_rpm: float = 40.0
+    # Short 2–4 s drops of 20–30 RPM are real on this airplane (F349, F350).
+    mag_drop_min_rpm: float = 18.0
     mag_drop_max_rpm: float = 150.0  # AFMS: maximum drop 150 rpm
     mag_asym_rpm: float = 50.0  # AFMS: L vs R variance 50 rpm
     mag_egt_fall_f: float = 5.0  # a cylinder whose EGT falls on one mag
     mag_egt_mismatch_f: float = 40.0
+    mag_egt_rise_f: float = 8.0  # mean EGT rise that marks a mag drop vs a prop cycle
+    mag_prop_map_rise_inhg: float = 0.6  # prop exercise: MAP rises as RPM falls
 
     # --- takeoff: AFMS p.21–22 and the hot-weather table on p.31 ---
     takeoff_ff_below_80f: float = 35.0
@@ -93,12 +98,30 @@ class Limits:
     # The OAT-table value is a minimum: under it by more than this fails.
     # A richer takeoff (the servo delivers 40+ gph cold) passes.
     takeoff_ff_tolerance_gph: float = 1.5
+    # Seconds allowed for fuel flow to ramp as the throttle goes forward.
+    # A lean start that stays low after this window is scored even if the
+    # takeoff median later recovers (F350 ~25 gph for 16 s, F343 ~22.5 for 22 s).
+    takeoff_ff_ramp_s: float = 8.0
+    takeoff_ff_lean_hold_s: float = 10.0
+    # Eric sometimes holds ~28 gph for 30–60 s on a short-field takeoff, then
+    # goes full rich (F348 ~29 gph for ~48 s). Still flagged, with that note.
+    takeoff_ff_short_field_gph: float = 28.0
+    takeoff_ff_short_field_slack_gph: float = 3.0
+    takeoff_ff_short_field_lo_s: float = 30.0
+    takeoff_ff_short_field_hi_s: float = 60.0
     takeoff_tit_lo_f: float = 1250.0
     takeoff_tit_hi_f: float = 1320.0
     takeoff_map_normal_inhg: float = 29.6
-    takeoff_map_yellow_inhg: float = 32.0  # EDM primary: yellow 29.6–32.0, red 32.0
+    takeoff_map_yellow_inhg: float = 32.0  # AFMS yellow arc; takeoff MAP at or below 32.0 passes
     takeoff_map_red_inhg: float = 32.0
-    takeoff_cold_oil_f: float = 170.0  # 30–32 in Hg acceptable briefly below this
+    # Brief overshoot of 32.0 that is quickly brought back: pass with a note
+    # (F344 32.5 for ~6 s, F347 32.9 for ~6–8 s). Longer or uncorrected fails.
+    takeoff_map_brief_s: float = 10.0
+    # Overboost with oil this warm is unexpected; Eric expects it only cooler.
+    takeoff_overboost_warm_oil_f: float = 160.0
+    # Unused by the takeoff MAP check. Kept so an existing limits.json that
+    # still names them loads without an unknown-key warning.
+    takeoff_cold_oil_f: float = 170.0
     takeoff_cold_map_max_s: float = 90.0
     takeoff_oil_min_f: float = 75.0  # AFMS minimum recommended takeoff oil temp
 
@@ -113,6 +136,12 @@ class Limits:
     climb_ias_lo_kt: float = 115.0
     climb_ias_hi_kt: float = 120.0
     climb_ias_tolerance_kt: float = 8.0
+    # Per-segment IAS quality. A climb whose IAS sits far from GPS
+    # groundspeed, sits near zero, saturates, or jumps around is skipped.
+    ias_gs_gap_kt: float = 40.0
+    ias_jump_kt: float = 25.0
+    ias_near_zero_kt: float = 40.0
+    ias_sat_kt: float = 200.0
     cht_yellow_f: float = 380.0
     cht_high_f: float = 410.0
     cht_red_f: float = 460.0
@@ -164,6 +193,12 @@ class Limits:
     peak_tit_typical_lo_f: float = 1580.0
     peak_tit_typical_hi_f: float = 1630.0
     lean_find_max_s: float = 120.0
+    # A lean-find is a deliberate mixture sweep at steady MAP and RPM.
+    # Descent or MAP changes that move TIT are not a lean-find.
+    lean_find_map_ptp_inhg: float = 1.0
+    lean_find_rpm_tol: float = 80.0
+    lean_find_ff_span_gph: float = 1.5
+    lean_find_min_sweep_s: float = 8.0
     # Reference TIT peak per cruise RPM, from a dedicated lean-find flight
     # (``analyze_flights.py engine-peak``). Lean of peak on every flight is
     # measured against the entry for its cruise RPM; with none, the mixture
@@ -171,9 +206,9 @@ class Limits:
     # limits.json ``ref_peaks`` entries are merged over these.
     ref_peaks: dict = field(default_factory=lambda: {k: dict(v) for k, v in _REF_PEAKS.items()})
     ref_peak_rpm_tol: float = 75.0
-    # Lean-side TIT slope, for a reference with only a peak fuel flow
-    # (provisional). Flight 306 at 2300 RPM: 32–37°F per gph over the
-    # 13–16 gph lean sweeps; the low end, so the estimate under-credits LOP.
+    # Lean-side TIT slope, kept so a limits.json entry that still has only
+    # a peak fuel flow can be scored. The default 2500 RPM peak is a
+    # measured TIT, so cruise mixture uses peak TIT minus cruise TIT.
     lop_f_per_gph: float = 32.0
     redbox_lop_f: float = 50.0
     redbox_rop_f: float = 125.0
