@@ -195,12 +195,13 @@ the default path.
 
 `analysis-cache/engine/<capture>.json` plus `summary.json` and `state.json`.
 A flight is recomputed when any covering database mtime or size changes.
-After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 7
+After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 8
 on 12/27/26: measured 2500 RPM peak, mag, IAS, lean-find, takeoff FF/MAP,
-a second mag that runs into the prop onset, and takeoff MAP at or below
-32.0 always passes)
-or a limits change, an unchanged flight keeps its older review and the run logs how
-many are stale; nothing automatic re-reads every flight DB. Refresh one
+a second mag that runs into the prop onset, takeoff MAP at or below
+32.0 always passes, and JPI rows already on the final clock are not
+shifted again) or a limits change, an unchanged flight keeps its older
+review and the run logs how many are stale; nothing automatic re-reads
+every flight DB. Refresh one
 flight with `engine --refresh-db <file>.db` (repeatable), or every flight
 with `engine --all`. The hourly ingest uses `engine --changed`, which
 reuses cached reviews and finishes in seconds when nothing is new.
@@ -233,6 +234,14 @@ Engine traces are scored on the step-corrected clock (`clock_offsets`:
 not rewritten when chrony steps, so matching, separation, and labels use
 the corrected start. The cache stores those corrected event times; the
 web response does not shift them again.
+
+`jpi_edm930` rows are written after the flight, so a stamp can already
+be on the final clock even when it is a few seconds before the step's
+recorded `ts_ns`. Those rows are left alone. Rows that were written back
+on the pre-step stored clock are still shifted. `jpi_time` continuity
+and the capture fit (`offset_s`, `t_ref_unix`) tell the two layouts
+apart. A raw download whose capture already has a DB-backed review is
+not added as a second summary row.
 
 `jpi-auto` records suspected duplicate sessions in
 `~/kingfisher/engine/ingest.json` under `flags`. See `deploy/jpi/verify.md`.

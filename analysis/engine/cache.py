@@ -34,7 +34,10 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #      counts even when the next sample is the prop onset.
 #   7: 12/27/26 takeoff MAP at or below 32.0 always passes. The 29.6–32.0
 #      yellow-arc caution and cold-oil grace window are removed.
-REVIEWER_VERSION = "7"
+#   8: 12/27/26 JPI rows already stored on the final clock are not shifted
+#      again; a raw download whose capture already has a DB review is not
+#      added as a second summary row.
+REVIEWER_VERSION = "8"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:

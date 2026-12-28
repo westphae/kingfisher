@@ -7,6 +7,7 @@ from typing import Any
 
 from analysis.clockalign import load_clock
 from analysis.db import table_columns
+from analysis.jpi.clock import jpi_aligned_sql
 
 # IEM / product times are already UTC wall clock, not Pi CLOCK_REALTIME.
 UTC_CLOCK_TABLES = frozenset({"wx_metar", "wx_asos1min", "wx_taf", "wx_fd"})
@@ -46,7 +47,12 @@ def query_series(
     if table in UTC_CLOCK_TABLES:
         align = False
     model = load_clock(conn) if align else None
-    texpr = model.aligned_sql("ts_ns") if model is not None else "ts_ns"
+    if model is None:
+        texpr = "ts_ns"
+    elif table == "jpi_edm930":
+        texpr = jpi_aligned_sql(conn, "ts_ns")
+    else:
+        texpr = model.aligned_sql("ts_ns")
     yexpr = f'"{column}"'
     buckets = max(n // 2, 1)
     width = max(int((t1_ns - t0_ns) // buckets), 1)
