@@ -74,8 +74,12 @@ func drawGlyphs(f *Frame, checks []health.Check, flash bool) {
 }
 
 func drawEnergy(f *Frame, e health.Energy) {
-	line := "POD " + e.POD
-	f.Text6x8(0, 10, line)
+	if e.POD != "" {
+		f.Text6x8(0, 10, "POD "+e.POD)
+	}
+	if e.UPS == "" {
+		return
+	}
 	right := "UPS " + e.UPS
 	x := width - len(strings.ToUpper(right))*6
 	if x < 64 {
@@ -422,12 +426,31 @@ func formatValue(ch string, v float64) string {
 	}
 }
 
-func pickCycle(hub live.Snapshot, items []config.OLEDCycleItem, idx int) string {
-	if len(items) == 0 {
+func pickCycle(hub live.Snapshot, items []config.OLEDCycleItem, idx int, cfg *config.Config) string {
+	active := activeCycle(items, cfg)
+	if len(active) == 0 {
 		return ""
 	}
 	if idx < 0 {
 		idx = 0
 	}
-	return FormatCycle(hub, items[idx%len(items)])
+	return FormatCycle(hub, active[idx%len(active)])
+}
+
+// activeCycle drops stale oled.cycle rows whose device is removed in config.
+func activeCycle(items []config.OLEDCycleItem, cfg *config.Config) []config.OLEDCycleItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]config.OLEDCycleItem, 0, len(items))
+	for _, item := range items {
+		if item.Device == "" || item.Channel == "" {
+			continue
+		}
+		if cfg != nil && cfg.StreamRemoved(item.Device) {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
 }

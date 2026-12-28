@@ -52,29 +52,69 @@ func Run(ctx context.Context, holder *config.Holder, hub *live.Hub, buf *store.B
 }
 
 func (m *Monitor) run(ctx context.Context, stop <-chan struct{}) {
-	if !m.holder.Get().System.EnabledEffective() {
-		log.Printf("system: telemetry disabled")
-		return
-	}
-	m.hwmon = discoverHwmon()
-	m.writeConstants()
-
-	rate := m.holder.Get().System.RateHzEffective()
-	log.Printf("system: host telemetry at %.2f Hz", rate)
-	ticker := time.NewTicker(hzDur(rate))
-	defer ticker.Stop()
 	reload := m.holder.Subscribe()
+	var ticker *time.Ticker
+	started := false
+	stopTicker := func() {
+		if ticker != nil {
+			ticker.Stop()
+			ticker = nil
+		}
+	}
+	defer stopTicker()
 
-	m.collectAndPublish(ctx)
+	start := func() {
+		if !started {
+			m.hwmon = discoverHwmon()
+			m.writeConstants()
+			started = true
+		}
+		rate := m.holder.Get().System.RateHzEffective()
+		log.Printf("system: host telemetry at %.2f Hz", rate)
+		stopTicker()
+		ticker = time.NewTicker(hzDur(rate))
+		m.collectAndPublish(ctx)
+	}
+	pause := func() {
+		stopTicker()
+		if m.hub != nil {
+			m.hub.Forget(Device)
+		}
+		log.Printf("system: telemetry disabled")
+	}
+
+	if m.holder.Get().System.EnabledEffective() {
+		start()
+	} else {
+		pause()
+	}
 	for {
+		var tick <-chan time.Time
+		if ticker != nil {
+			tick = ticker.C
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-stop:
 			return
 		case <-reload:
+			if !m.holder.Get().System.EnabledEffective() {
+				if ticker != nil {
+					pause()
+				}
+				continue
+			}
+			if ticker == nil {
+				start()
+				continue
+			}
 			ticker.Reset(hzDur(m.holder.Get().System.RateHzEffective()))
-		case <-ticker.C:
+		case <-tick:
+			if !m.holder.Get().System.EnabledEffective() {
+				pause()
+				continue
+			}
 			m.collectAndPublish(ctx)
 		}
 	}
@@ -99,6 +139,9 @@ func (m *Monitor) collectAndPublish(ctx context.Context) {
 	m.collectSelf(vals)
 	m.logStateChanges(vals)
 
+	if !m.holder.Get().System.EnabledEffective() {
+		return
+	}
 	sm := live.Sample{Device: Device, TsNs: time.Now().UnixNano(), Values: vals}
 	m.hub.Publish(sm)
 	if m.buf != nil {

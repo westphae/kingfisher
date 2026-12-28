@@ -159,6 +159,8 @@ func main() {
 	registry := sensors.NewRegistry()
 
 	gpsClient := gps.New(cfg.GPSDAddr, hub, buf, func() float64 { return holder.Get().GPS.RateHz }, startupClock)
+	gpsClient.SetHolder(holder)
+	buf.SetAccept(func(device string) bool { return !holder.Get().StreamRemoved(device) })
 
 	autoNudger := clock.NewAutoNudger(
 		func() config.Clock { return holder.Get().Clock },
@@ -200,10 +202,9 @@ func main() {
 		requestShutdown(false)
 	}()
 
-	var compassEngine *derive.Engine
-	if cfg.Compass.Enabled {
-		compassEngine = derive.CompassFromHub(ctx, holder, hub, gpsClient, buf)
-	}
+	// Compass stays wired even when disabled so a later config enable
+	// resumes without a restart. The derive loop pauses while removed.
+	compassEngine := derive.CompassFromHub(ctx, holder, hub, gpsClient, buf)
 
 	devRoot := ""
 	if *webDev {
@@ -218,10 +219,9 @@ func main() {
 
 	gdl90BC := gdl90.Run(ctx, stop, holder, hub, gpsClient)
 
-	var upsMon *ups.Monitor
-	if cfg.UPS.Enabled {
-		upsMon = ups.New(holder, hub, buf, st)
-	}
+	// UPS monitor always runs so ups.enabled can pause and resume live.
+	// The X1200 path stays behind that flag.
+	upsMon := ups.New(holder, hub, buf, st)
 
 	srv, err := web.New(holder, hub, st, buf, gpsClient, podClient, registry, compassEngine, autoNudger, upsMon, requestShutdown, devRoot, gdl90BC)
 	if err != nil {
@@ -242,15 +242,12 @@ func main() {
 	}
 	safeGo(&wg, "derive_altitude", false, st, func() { derive.AltitudeFromHub(ctx, holder, hub, buf, st) })
 	safeGo(&wg, "derive_airspeed", false, st, func() { derive.AirspeedFromHub(ctx, holder, hub, buf) })
-	safeGo(&wg, "derive_declination", false, st, func() { derive.DeclinationFromGPS(ctx, gpsClient, hub, buf) })
-	if cfg.AHRS.Enabled {
-		safeGo(&wg, "derive_ahrs", false, st, func() { derive.AHRSFromHub(ctx, holder, cfg.AHRS.RateHz, hub, gpsClient, buf) })
-	}
+	safeGo(&wg, "derive_declination", false, st, func() { derive.DeclinationFromGPS(ctx, holder, gpsClient, hub, buf) })
+	safeGo(&wg, "derive_ahrs", false, st, func() { derive.AHRSFromHub(ctx, holder, cfg.AHRS.RateHz, hub, gpsClient, buf) })
+	safeGo(&wg, "forget_removed", false, st, func() { forgetRemovedStreams(ctx, stop, holder, hub) })
 	safeGo(&wg, "sensors", false, st, func() { sensors.Run(ctx, holder, readers, hub, buf, st, registry) })
 	safeGo(&wg, "system", false, st, func() { system.Run(ctx, holder, hub, buf, st, stop) })
-	if upsMon != nil {
-		safeGo(&wg, "ups", false, st, func() { upsMon.Run(ctx, stop) })
-	}
+	safeGo(&wg, "ups", false, st, func() { upsMon.Run(ctx, stop) })
 	safeGo(&wg, "oled", false, st, func() {
 		oled.Run(ctx, oled.Sources{
 			Holder: holder,
@@ -275,6 +272,39 @@ func main() {
 		log.Printf("power off: running %s", helper)
 		if err := clock.PowerOff(context.Background(), helper); err != nil {
 			log.Printf("power off: %v", err)
+		}
+	}
+}
+
+// forgetRemovedStreams drops hub samples for streams config has turned off
+// so derived inputs, health, and the live UI do not keep a stale reading.
+func forgetRemovedStreams(ctx context.Context, stop <-chan struct{}, holder *config.Holder, hub *live.Hub) {
+	reload := holder.Subscribe()
+	forget := func() {
+		cfg := holder.Get()
+		for name := range hub.SnapshotNow().Devices {
+			if cfg.StreamRemoved(name) {
+				hub.Forget(name)
+			}
+		}
+		for kernel, d := range cfg.Devices {
+			stream := d.StreamName(kernel)
+			if cfg.StreamRemoved(stream) {
+				hub.Forget(stream)
+			}
+			if cfg.StreamRemoved(kernel) {
+				hub.Forget(kernel)
+			}
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stop:
+			return
+		case <-reload:
+			forget()
 		}
 	}
 }

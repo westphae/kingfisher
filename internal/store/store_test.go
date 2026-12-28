@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,6 +63,36 @@ func TestStoreBufferFlushWritesRows(t *testing.T) {
 	}
 	if ax != 4 {
 		t.Fatalf("last accel_x: got %v, want 4", ax)
+	}
+}
+
+func TestHistoricalUPSTableStillReadable(t *testing.T) {
+	s := openTemp(t)
+	buf := NewBuffer(s, 100*time.Millisecond)
+	buf.Append(live.Sample{
+		Device: "ups",
+		TsNs:   1,
+		Values: map[string]float64{"soc_pct": 76, "voltage_v": 3.9},
+	})
+	if err := buf.Flush(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	path := s.Path()
+	if err := s.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ups`).Scan(&n); err != nil {
+		t.Fatalf("historical ups table: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("ups rows=%d", n)
 	}
 }
 

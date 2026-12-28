@@ -18,6 +18,7 @@ import (
 
 	gpsd "github.com/stratoberry/go-gpsd"
 
+	"github.com/westphae/kingfisher/internal/config"
 	"github.com/westphae/kingfisher/internal/live"
 	"github.com/westphae/kingfisher/internal/store"
 	"github.com/westphae/kingfisher/internal/units"
@@ -53,6 +54,7 @@ type Client struct {
 	// software so the cockpit UI can switch between e.g. 5 and 10 Hz
 	// without reconfiguring a read-only gpsd. nil or <=0 means no decimation.
 	rateHz func() float64
+	holder *config.Holder
 
 	mu       sync.RWMutex
 	fix      Fix
@@ -67,6 +69,12 @@ type Client struct {
 
 func New(addr string, hub *live.Hub, buf *store.Buffer, rateHz func() float64, startup StartupClockCheck) *Client {
 	return &Client{addr: addr, hub: hub, buf: buf, rateHz: rateHz, startupCheck: startup}
+}
+
+// SetHolder lets GPS honor an explicit devices.gps disable. GPS stays on
+// when that row is absent.
+func (c *Client) SetHolder(h *config.Holder) {
+	c.holder = h
 }
 
 // LastFix returns the most recent fix; HasFix is false if no TPV has been
@@ -271,6 +279,9 @@ func (c *Client) onTPV(r *gpsd.TPVReport) {
 		if math.IsNaN(v) {
 			delete(values, k)
 		}
+	}
+	if c.holder != nil && c.holder.Get().StreamRemoved("gps") {
+		return
 	}
 	sm := live.Sample{Device: "gps", TsNs: recvWall.UnixNano(), Values: values}
 	c.hub.Publish(sm)

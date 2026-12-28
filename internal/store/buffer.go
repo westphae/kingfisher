@@ -46,6 +46,28 @@ type Buffer struct {
 	pending map[string][]live.Sample // device → rows
 	cols    map[string]map[string]bool
 	colsOrd map[string][]string
+
+	acceptMu sync.RWMutex
+	accept   func(device string) bool
+}
+
+// SetAccept installs a filter consulted by Append. A false result drops the
+// sample so a removed sensor never creates a flight-DB table. Nil accepts
+// every device.
+func (b *Buffer) SetAccept(fn func(device string) bool) {
+	b.acceptMu.Lock()
+	b.accept = fn
+	b.acceptMu.Unlock()
+}
+
+func (b *Buffer) accepted(device string) bool {
+	b.acceptMu.RLock()
+	fn := b.accept
+	b.acceptMu.RUnlock()
+	if fn == nil {
+		return true
+	}
+	return fn(device)
 }
 
 // RecordingState is a snapshot of the buffer's health for the cockpit UI.
@@ -116,6 +138,9 @@ func (b *Buffer) Append(sm live.Sample) {
 		return
 	}
 	if b.paused.Load() {
+		return
+	}
+	if !b.accepted(sm.Device) {
 		return
 	}
 	tbl := DeviceTable(sm.Device)

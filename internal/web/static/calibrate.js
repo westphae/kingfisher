@@ -406,7 +406,9 @@
         try {
           const cfgR = await fetch('/api/config');
           if (cfgR.ok && typeof state !== 'undefined') {
-            state.config = await cfgR.json();
+            const cfg = await cfgR.json();
+            if (typeof rememberConfig === 'function') rememberConfig(cfg);
+            else state.config = cfg;
           }
         } catch (_) {}
         screen = 'home';

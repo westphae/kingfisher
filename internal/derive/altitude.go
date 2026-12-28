@@ -72,6 +72,9 @@ func AltitudeFromHub(ctx context.Context, holder *config.Holder, hub *live.Hub, 
 				logPressAltAttrs(st, kollsman)
 			}
 		case <-t.C:
+			if holder.Get().StreamRemoved(pressAltDeviceName) {
+				continue
+			}
 			snap := hub.SnapshotNow()
 			pressPa, source, ok := findPressurePa(snap)
 			if !ok {

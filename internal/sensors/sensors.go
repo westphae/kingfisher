@@ -318,7 +318,7 @@ func (rn *runner) launch(ctx context.Context, cfg *config.Config, r Reader, name
 	// Snapshot once before any data ticks so the DB has the "as flown"
 	// configuration even if the user never touches the UI.
 	recs := SnapshotAttrs(r)
-	if rn.st != nil {
+	if rn.st != nil && cfg.DeviceOrDefault(r.Name(), 10).Enabled {
 		devName, loc := attrDevice(name)
 		if err := rn.st.LogAttrs(devName, loc, recs); err != nil {
 			log.Printf("sensors: %s log attrs: %v", name, err)

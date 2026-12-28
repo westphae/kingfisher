@@ -41,6 +41,23 @@ func sample(ts int64) live.Sample {
 	return live.Sample{Device: "d", TsNs: ts, Values: map[string]float64{"a": float64(ts)}}
 }
 
+func TestAppendDropsRemovedDevice(t *testing.T) {
+	f := &fakeStore{}
+	b := newTestBuffer(f)
+	b.SetAccept(func(device string) bool { return device != "ups" })
+	b.Append(live.Sample{Device: "ups", TsNs: 1, Values: map[string]float64{"soc_pct": 80}})
+	b.Append(live.Sample{Device: "gps", TsNs: 2, Values: map[string]float64{"fix": 3}})
+	if err := b.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if f.flushed["ups"] != 0 {
+		t.Fatalf("removed ups was recorded: %v", f.flushed)
+	}
+	if f.flushed["gps"] != 1 {
+		t.Fatalf("gps rows=%d", f.flushed["gps"])
+	}
+}
+
 // A failed flush must NOT discard the rows it was about to write; they must
 // remain queued so a later successful flush persists them.
 func TestFlushRequeuesOnFailure(t *testing.T) {
