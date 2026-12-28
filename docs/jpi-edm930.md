@@ -147,6 +147,11 @@ span check and the fit, so a session whose RTC did not hold is matched
 on the step-corrected clock. `_session.start_time` stays at the pre-step
 open time; it is not the overlap window. Fitted JPI rows are written
 back on the timestamps stored in that DB so the table still joins GPS.
+On read, a row that is already on the final clock is not shifted again:
+ingest can stamp a sample a few seconds before the step's recorded
+`ts_ns` when the flight started before chrony locked. `jpi_time`
+continuity and the stored `offset_s` / `t_ref_unix` distinguish that
+layout from rows that were written back on the pre-step stored clock.
 
 1. If lat/lon form a track longer than 1.5 km and at least 20 fixes, match
    it to `gps.lat` / `gps.lon`. Only samples where the position changes are

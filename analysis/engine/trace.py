@@ -16,6 +16,7 @@ import numpy as np
 
 from analysis.clockalign import load_clock
 from analysis.engine.stats import haversine_m
+from analysis.jpi.clock import align_jpi_stamps
 from analysis.jpi.parse import Flight
 
 _M_TO_FT = 3.280839895
@@ -325,15 +326,6 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
 
 
-def _align_ns(model, ts_ns: np.ndarray) -> np.ndarray:
-    if model is None or not model.needs_align:
-        return ts_ns
-    out = np.empty(ts_ns.shape, dtype=np.int64)
-    for i, raw in enumerate(ts_ns):
-        out[i] = int(model.align_ts_ns(int(raw)))
-    return out
-
-
 def _align_rows(model, rows: list) -> list:
     if model is None or not model.needs_align or not rows:
         return rows
@@ -395,6 +387,7 @@ def from_connection(
         return None
     wanted = [
         "ts_ns",
+        "jpi_time",
         "rpm",
         "map_inhg",
         "fuel_flow_gph",
@@ -427,8 +420,20 @@ def from_connection(
     if not rows:
         return None
     idx = {name: i for i, name in enumerate(select)}
-    clock = load_clock(conn)
-    t_ns = _align_ns(clock, _col(rows, idx["ts_ns"]).astype(np.int64))
+    stored_ns = [int(row[idx["ts_ns"]]) for row in rows]
+    jpi_times = (
+        [None if row[idx["jpi_time"]] is None else str(row[idx["jpi_time"]]) for row in rows]
+        if "jpi_time" in idx
+        else None
+    )
+    cap_ids = (
+        [None if row[idx["capture_id"]] is None else str(row[idx["capture_id"]]) for row in rows]
+        if "capture_id" in idx
+        else None
+    )
+    t_ns = np.asarray(
+        align_jpi_stamps(conn, stored_ns, jpi_times, cap_ids), dtype=np.int64
+    )
     t = t_ns.astype(np.float64) / 1e9
     n = len(rows)
     blank = _empty_like(n)

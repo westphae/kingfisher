@@ -27,7 +27,10 @@ from analysis.engine.limits import Limits, limits_fingerprint
 #   4: 12/27/26 flight separation: one review per JPI capture, keyed by the
 #      clock-corrected start; a capture split across recordings is scored
 #      once from every covering DB; timestamps follow clock_offsets.
-REVIEWER_VERSION = "4"
+#   5: 12/27/26 JPI rows already stored on the final clock are not shifted
+#      again; a raw download whose capture already has a DB review is not
+#      added as a second summary row.
+REVIEWER_VERSION = "5"
 
 
 def flight_cache_path(cache_dir: Path, session: str) -> Path:
