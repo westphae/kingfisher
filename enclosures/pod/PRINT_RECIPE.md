@@ -53,8 +53,8 @@ Geometry / export contracts: [`REQUIREMENTS.md`](REQUIREMENTS.md). Layout:
 
 | File | On the bed | Notes |
 |------|------------|--------|
-| `pod_plate.stl` | **Outer skin DOWN**, cavity up, **45°** diagonal | Board plate — the part you reprint |
-| `pod_bowl.stl` | Same | Deep half: SUN cradle, battery, aft rim |
+| `pod_tray.stl` | **Outer skin DOWN**, cavity up, **45°** diagonal | Board plate — the part you reprint |
+| `pod_shell.stl` | Same | Deep half: SUN cradle, battery, aft rim |
 
 **Outer skin down, not flange down.** Flange-down puts the cavity ceiling and
 every inward-hanging feature over open air; print-3 came out packed with
@@ -126,13 +126,15 @@ skin looks fuzzy or stringy.
 1. Remove supports carefully from the outer skin (cosmetic + aero face).
 2. Deburr mating flange, SUN cradle bore / barb bay, panel USB/rocker/LED holes,
    static holes, screw paths.
-3. Install **M2.5 heat-set inserts** in the **right** flange + **every wall-board
-   standoff** + the four static-bay **land** inserts + the Pro Micro clamp posts
-   on the cup back + the four **aft-panel** bosses (no self-tap, no nubs).
-   Flange and wall-board inserts go in from the **open mating face** (iron along
-   Y) before installing PCBs; aft-panel inserts from **outside the base**
-   (iron along X). Left cover is clearance only. Same pilot/depth/screw-relief
-   scheme as the hub case.
+3. Install **M2.5 heat-set inserts** in the **shell** flange, the four
+   **sun_clamp** saddle lands, **every wall-board standoff**, the four
+   static-bay **land** inserts, the two **BMP** cup-floor posts, the four
+   **pm_cover** bosses on the cup back, and the four **aft-panel** bosses
+   (no self-tap, no nubs). Flange, saddle, and wall-board inserts go in from
+   the **open mating face** before installing PCBs; BMP inserts from the
+   **open cup mouth**; pm_cover inserts from the **cup back**; aft-panel
+   inserts from **outside the base**. The tray is clearance only. Same
+   pilot/depth/screw-relief scheme as the hub case.
    **Static bay on the bench first:** heat-set the BMP581 inserts into the cup
    floor through the open mouth, screw the board in with the **sensor toward
    the static ports**, seal the Qwiic tails through the fore/aft glands, then

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="390" viewBox="0 0 820 390" font-family="DejaVu Sans, sans-serif">
+<rect width="820" height="390" fill="#fff"/>
+<text x="28" y="26" font-size="16" font-weight="bold">Pod layout, nose to tail (CAD x, mm)</text>
+<text x="28" y="46" font-size="12">+X aft. The Boost sits forward of the cup. The Babysitter sits aft of the cup.</text>
+<rect x="61.2" y="64" width="195.3" height="26" fill="#f4e4c8" stroke="#222"/>
+<text x="158.8" y="81.0" font-size="11" text-anchor="middle">SUN-B</text>
+<rect x="174.6" y="104" width="72.1" height="24" fill="#f8d0d0" stroke="#222"/>
+<text x="210.7" y="120.0" font-size="11" text-anchor="middle">MS4525</text>
+<rect x="209.2" y="140" width="60.2" height="22" fill="#f6d6ea" stroke="#222"/>
+<text x="239.3" y="155.0" font-size="11" text-anchor="middle">MAG</text>
+<rect x="321.1" y="104" width="79.7" height="24" fill="#d6e8f8" stroke="#222"/>
+<text x="360.9" y="120.0" font-size="11" text-anchor="middle">Boost</text>
+<rect x="420.6" y="96" width="104.3" height="66" fill="#fff3c4" stroke="#222"/>
+<text x="472.7" y="129.0" font-size="11" text-anchor="middle">BMP581 in cup</text>
+<text x="472.7" y="145.0" font-size="10" text-anchor="middle">ESP32 on the back</text>
+<rect x="551.0" y="104" width="103.6" height="32" fill="#d9f2d9" stroke="#222"/>
+<text x="602.8" y="124.0" font-size="11" text-anchor="middle">Babysitter</text>
+<rect x="710.1" y="88" width="66.1" height="40" fill="#eee" stroke="#222"/>
+<text x="743.2" y="112.0" font-size="11" text-anchor="middle">tail</text>
+<line x1="36" y1="250" x2="776" y2="250" stroke="#333"/>
+<line x1="36.0" y1="246" x2="36.0" y2="254" stroke="#333"/>
+<text x="36.0" y="270" font-size="10" text-anchor="middle">0</text>
+<line x1="174.6" y1="246" x2="174.6" y2="254" stroke="#333"/>
+<text x="174.6" y="270" font-size="10" text-anchor="middle">44</text>
+<line x1="284.9" y1="246" x2="284.9" y2="254" stroke="#333"/>
+<text x="284.9" y="270" font-size="10" text-anchor="middle">79</text>
+<line x1="319.5" y1="246" x2="319.5" y2="254" stroke="#333"/>
+<text x="319.5" y="270" font-size="10" text-anchor="middle">90</text>
+<line x1="401.4" y1="246" x2="401.4" y2="254" stroke="#333"/>
+<text x="401.4" y="270" font-size="10" text-anchor="middle">116</text>
+<line x1="524.2" y1="246" x2="524.2" y2="254" stroke="#333"/>
+<text x="524.2" y="270" font-size="10" text-anchor="middle">155</text>
+<line x1="549.4" y1="246" x2="549.4" y2="254" stroke="#333"/>
+<text x="549.4" y="270" font-size="10" text-anchor="middle">163</text>
+<line x1="653.4" y1="246" x2="653.4" y2="254" stroke="#333"/>
+<text x="653.4" y="270" font-size="10" text-anchor="middle">196</text>
+<line x1="776.2" y1="246" x2="776.2" y2="254" stroke="#333"/>
+<text x="776.2" y="270" font-size="10" text-anchor="middle">235</text>
+<text x="28" y="300" font-size="12" fill="#a40">MS4525 aft JST → Boost 5V / GND / SDA / SCL pads. About 100 mm of wire.</text>
+<text x="28" y="318" font-size="12" fill="#1a6">MAG aft Qwiic → Boost fore Qwiic. 50 mm cable. Straight span 26 mm.</text>
+<text x="28" y="336" font-size="12" fill="#06c">Boost aft Qwiic → BMP fore gland. 50 mm cable. Straight span 7 mm, so leave a loop.</text>
+<text x="28" y="354" font-size="12" fill="#06c">BMP aft gland → ESP32 Qwiic on the cup back. 100 mm cable, around the cup.</text>
+<text x="28" y="372" font-size="12" fill="#c40">Babysitter VOUT and I2C → ESP32 VU, GND, 3V3, SDA, SCL. 100 mm leads.</text>
+</svg>

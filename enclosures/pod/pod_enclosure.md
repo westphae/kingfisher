@@ -60,18 +60,17 @@ that degenerate to a circle at the nose mouth.
 Measured: fineness **3.71** (D_eq 62.7 mm), nose 0.82 D, boattail 1.11 D, max
 boattail surface angle **10.9°**, base/frontal **0.61**.
 
-Fineness is payload-limited, not shape-limited: `OUTER_H` is set by the 50 mm
-battery between the flange rails and `OUTER_W` by the board land. Base/frontal
-0.61 is the honest price of an aft-facing service panel — the cluster needs
-~28 × 41 mm of flat. The long, gentle boattail is what keeps base pressure
-recovered.
+Fineness is payload-limited, not shape-limited: `OUTER_H` is set by the
+battery pocket and `OUTER_W` by the board land. Base/frontal **0.70** is the
+honest price of an aft-facing service panel. The long, gentle boattail is
+what keeps base pressure recovered.
 
 ## Coordinate system
 
 Origin at the outer nose tip on the seam / bottom. **+X aft**, **+Y right**,
 **+Z up** (flat top at `OUTER_H`). Split plane is **Y = 0**.
 
-Print STLs drop on the bed as-exported — **flange down, rotated 45°, and
+Print STLs drop on the bed as-exported — **outer skin down, rotated 45°, and
 centred on the bed at (110, 110)**. No slicer rotation *or repositioning*: a
 corner-parked part puts its skirt/brim at negative coordinates and the slicer
 rejects the job. The `.step` files carry the same print orientation as the
@@ -210,8 +209,9 @@ put there for mounting — instead of v2's 21.25 mm on the Ø8.93 shoulder:
 
 - Nose mouth sits on the Ø10.65 smooth barrel, with ≥1.5 mm of PETG at the lip
   (print-1: a 0.7 mm lip tore off the left half).
-- Forward stop is the **Ø10.65 → Ø11.76 step** landing on the nose bulkhead's
-  aft face at x = 7.25. That is a *larger* step than the shoulder it replaces.
+- The nose bulkhead bore is Ø12.45 so the printed hole does not bind. That
+  bore also passes the Ø11.76 thread, so the Ø10.65 → Ø11.76 step is not a
+  positive stop. The aft boss locates the SUN; the split clamp holds it.
 - Integral split clamp on the thread, x 7.25 → 32.6.
 - Aft blind recess (Ø6.03 × 7.06) on a locating boss **4.56 mm** long, so ≥2.5 mm
   of the cup stays unused (print-1: a boss ~2 mm too long held the SUN off its
@@ -229,20 +229,19 @@ x=79, and the freed 24 mm goes into the tail.
 | Total | SUN-B **aft** barb | 6 mm hose → COTS reducer → MS4525 `+` |
 | Static (airspeed) | SUN-B **middle** barb | 6 mm hose → COTS reducer → MS4525 `−` |
 | TE | SUN-B **forward** barb | Capped / unused (Prandtl) |
-| Static (baro) | Pod multi-hole side array at **53 % of body length** | Isolated BMP581 bay only |
+| Static (baro) | Pod multi-hole side array at **59 % of body length** | Isolated BMP581 bay only |
 
 ## Aft service panel (L6)
 
 | Role | P/N | Cut | Notes |
 |------|-----|-----|-------|
-| Switch | SparkFun COM-08837 (E-Switch R1966A) | 19.6 × 13.0 snap-in | Plate is 3.0 mm — inside the 2.0–3.0 mm band, no rebate. SPST to **JP12 (SYSOFF)** + GND; leave onboard S1 OFF |
+| Switch | SparkFun COM-08837 (E-Switch R1966A) | 19.8 × 13.0 snap-in | Plate is 3.0 mm — the 2.0–3.0 mm band on the R1966A drawing, no rebate. SPST to **JP12 (SYSOFF)** + GND; leave onboard S1 OFF |
 | USB | SparkFun CAB-15464 | 10.5 × 7.5 window + M3 Ø3.3 at 17 mm | Pigtail to the Babysitter; RTV under the flange; nuts behind the plate |
-| LEDs | 5 mm chrome ABS holders | 2 × Ø8.2 | **red** = VOUT (pod powered), **blue** = parallel D1 / `!CHG!` |
+| LEDs | 5 mm chrome ABS holders | 2 × Ø8.2 | **red** = VOUT (pod powered), **blue** = `!CHG!` after lifting R9 |
 
-Stacked in Z on the base: rocker at z 48, USB at z 33, LEDs at z 20. All four
-plate screws are M2.5 into inserts on the **right** half — an insert boss runs
-along X and would straddle the seam near y=0, so they sit at y ≥ 5.5 and the
-clamshell flange runs aft to x=229 to hold the left tail.
+Stacked in Z on the base: rocker high, USB centre, LEDs low. All four
+plate screws are M2.5 into inserts in the **shell** — an insert boss runs
+along X and would straddle the seam near y=0, so they sit at y ≤ −5.5.
 
 ### Babysitter wiring (PRT-13777)
 

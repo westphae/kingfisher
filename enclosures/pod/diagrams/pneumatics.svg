@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="270" viewBox="0 0 720 270" font-family="DejaVu Sans, sans-serif">
+<rect width="720" height="270" fill="#fff"/>
+<text x="30" y="28" font-size="16" font-weight="bold">Pneumatics</text>
+<text x="40" y="80" font-size="13">SUN aft barb (pitot)</text>
+<text x="40" y="120" font-size="13">SUN middle barb (static)</text>
+<text x="40" y="160" font-size="13">SUN forward barb (TE)</text>
+<text x="40" y="210" font-size="13">Tray static holes</text>
+<rect x="250" y="62" width="90" height="28" fill="#eee" stroke="#222"/><text x="295" y="81" font-size="12" text-anchor="middle">6 mm hose</text>
+<rect x="360" y="62" width="80" height="28" fill="#eee" stroke="#222"/><text x="400" y="81" font-size="12" text-anchor="middle">reducer</text>
+<rect x="460" y="62" width="110" height="28" fill="#eee" stroke="#222"/><text x="515" y="81" font-size="12" text-anchor="middle">3/32 in hose</text>
+<rect x="590" y="62" width="90" height="28" fill="#f8d0d0" stroke="#222"/><text x="635" y="81" font-size="12" text-anchor="middle">MS4525 +</text>
+<rect x="250" y="102" width="90" height="28" fill="#eee" stroke="#222"/><text x="295" y="121" font-size="12" text-anchor="middle">6 mm hose</text>
+<rect x="360" y="102" width="80" height="28" fill="#eee" stroke="#222"/><text x="400" y="121" font-size="12" text-anchor="middle">reducer</text>
+<rect x="460" y="102" width="110" height="28" fill="#eee" stroke="#222"/><text x="515" y="121" font-size="12" text-anchor="middle">3/32 in hose</text>
+<rect x="590" y="102" width="90" height="28" fill="#f8d0d0" stroke="#222"/><text x="635" y="121" font-size="12" text-anchor="middle">MS4525 −</text>
+<rect x="250" y="142" width="90" height="28" fill="#ddd" stroke="#222"/><text x="295" y="161" font-size="12" text-anchor="middle">cap / plug</text>
+<rect x="250" y="192" width="200" height="28" fill="#fff3c4" stroke="#222"/><text x="350" y="211" font-size="12" text-anchor="middle">sealed cup → BMP581 only</text>
+<text x="40" y="250" font-size="12">The BMP does not share the SUN static line. Headroom above the barb tips is about 12.6 mm.</text>
+</svg>
