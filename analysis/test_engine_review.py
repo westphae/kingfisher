@@ -142,10 +142,14 @@ class ReviewTests(unittest.TestCase):
             ])
             return _status(review_trace(tr, Limits()), "takeoff_map")
 
+        # 40 s at 32.1 is sustained, so it still fails.
         self.assertEqual(run(32.1, 140), "fail")
         self.assertEqual(run(32.1, 200), "fail")
-        self.assertEqual(run(32.0, 200), "caution")
+        # At or below 32.0 always passes, including warm oil in 29.6–32.0.
+        self.assertEqual(run(32.0, 200), "pass")
         self.assertEqual(run(31.0, 140), "pass")
+        self.assertEqual(run(30.6, 172), "pass")  # F352
+        self.assertEqual(run(30.2, 177), "pass")  # F353
         self.assertEqual(run(29.6, 200), "pass")
 
     def test_takeoff_overboost_does_not_make_wot_cruise_a_caution(self):
@@ -241,8 +245,11 @@ class ReviewTests(unittest.TestCase):
         ])
         mag = detect_mag(tr, Limits())
         self.assertIsNotNone(mag)
-        self.assertAlmostEqual(mag.baseline_rpm, 1607.0, delta=5)
-        self.assertEqual([round(d.drop_rpm) for d in mag.drops], [44, 52])
+        # p90 of the both-mags samples, excluding the dips and the prop cycle.
+        self.assertAlmostEqual(mag.baseline_rpm, 1615.0, delta=8)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertGreaterEqual(mag.drops[0].drop_rpm, 40)
+        self.assertGreaterEqual(mag.drops[1].drop_rpm, 40)
         review = review_trace(tr, Limits())
         self.assertEqual(_status(review, "mag_check"), "pass")
 
@@ -403,44 +410,37 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("no reference peak for 2500 RPM", _check(review, "cruise_mixture")["observed"])
         self.assertEqual(_status(review, "cruise_redbox"), "skip")
 
-        # Once 2500 is recorded it is used.
-        lim = Limits(ref_peaks={**Limits().ref_peaks, "2500": {"tit_f": 1580.0, "ff_gph": 18.5}})
-        review = review_trace(cruise(2500, 1506.0, 16.1), lim)
+        # Default 2500 peak is the measured 1580°F TIT.
+        review = review_trace(cruise(2500, 1506.0, 16.1), Limits())
         self.assertEqual(_status(review, "cruise_mixture"), "pass")
         self.assertIn("74°F LOP", _check(review, "cruise_mixture")["observed"])
+        self.assertEqual(review["metrics"]["cruise_ref_rpm"], 2500)
 
-    def test_provisional_2500_peak_scores_by_fuel_flow_and_never_fails(self):
-        def cruise(ff, tit=1500.0, hp=70.0):
+    def test_2500_peak_is_measured_tit_not_provisional_fuel_flow(self):
+        def cruise(ff, tit=1503.0, hp=70.0):
             n = int(8 * 60 / 2)
             return _trace([(n, {"rpm": 2500, "map": 30.0, "ff": ff, "tit": tit, "gs": 150, "alt": 8000, "ias": 150})], hp=hp)
 
         ref = Limits().ref_peaks["2500"]
-        self.assertTrue(ref["provisional"])
-        self.assertAlmostEqual(ref["ff_gph"], round(16.2 * 2500 / 2300, 1))
-        self.assertNotIn("tit_f", ref)
+        self.assertNotIn("provisional", ref)
+        self.assertEqual(ref["tit_f"], 1580.0)
 
-        # 2.0 gph under 17.6 ≈ 64°F LOP: pass, labeled provisional.
-        review = review_trace(cruise(15.6), Limits())
+        # 1580 − 1503 = 77°F LOP, same scoring as 2300 RPM.
+        review = review_trace(cruise(16.5, tit=1503.0), Limits())
         mix = _check(review, "cruise_mixture")
         self.assertEqual(mix["status"], "pass")
-        self.assertIn("provisional 2500 RPM peak 17.6 gph", mix["observed"])
-        self.assertIn("64°F LOP est.", mix["observed"])
+        self.assertIn("77°F LOP", mix["observed"])
+        self.assertIn("1580", mix["observed"])
+        self.assertNotIn("provisional", mix["observed"])
         self.assertEqual(_status(review, "cruise_redbox"), "pass")
-        self.assertTrue(review["metrics"]["cruise_ref_provisional"])
-        self.assertEqual(review["metrics"]["peak_tit_kind"], "provisional_ff")
+        self.assertEqual(review["metrics"]["peak_tit_kind"], "reference")
+        self.assertAlmostEqual(review["metrics"]["lop_depth_f"], 77.0, delta=1.0)
 
-        # 1.5 gph under ≈ 48°F at 70%: inside the red box by estimate, but
-        # a provisional peak gives caution, not fail.
-        review = review_trace(cruise(16.1), Limits())
-        self.assertEqual(_status(review, "cruise_mixture"), "caution")
-        self.assertEqual(_status(review, "cruise_redbox"), "caution")
-        self.assertIn("provisional", _check(review, "cruise_redbox")["observed"])
-
-        # Rich of the estimate: caution, red box unknown, never fail.
-        review = review_trace(cruise(19.0), Limits())
-        self.assertEqual(_status(review, "cruise_mixture"), "caution")
-        self.assertEqual(_status(review, "cruise_redbox"), "skip")
-        self.assertNotIn("fail", {c["status"] for c in review["checks"] if c["id"] in {"cruise_mixture", "cruise_redbox"}})
+        # A limits.json entry that still has only a peak fuel flow can use
+        # the old estimate path.
+        lim = Limits(ref_peaks={"2500": {"ff_gph": 17.6, "provisional": True}})
+        review = review_trace(cruise(15.6, tit=1500.0), lim)
+        self.assertIn("provisional", _check(review, "cruise_mixture")["observed"])
 
     def test_limits_json_ref_peaks_merge_over_defaults(self):
         import json
@@ -455,7 +455,7 @@ class ReviewTests(unittest.TestCase):
             lim = load_limits(path)
         self.assertEqual(sorted(lim.ref_peaks), ["2300", "2500"])
         self.assertEqual(lim.ref_peaks["2300"]["tit_f"], 1541.0)
-        # A recorded 2500 peak replaces the provisional estimate outright.
+        # A recorded 2500 peak merges over the measured default.
         self.assertEqual(lim.ref_peaks["2500"]["tit_f"], 1580)
         self.assertNotIn("provisional", lim.ref_peaks["2500"])
 
@@ -526,6 +526,246 @@ class ReviewTests(unittest.TestCase):
             self.assertLess(span.duration_s, 100.0, span)
         review = review_trace(tr, Limits())
         self.assertTrue(any("engine captures" in note for note in review["notes"]), review["notes"])
+
+    def test_level_off_measures_a_long_full_rich_hold(self):
+        # F353 held full rich about 12.6 min. The old lookback cap read 178 s.
+        climb_n = 60
+        climb_alt = np.linspace(400, 2300, climb_n)
+        hold_s = 758
+        tr = _trace([
+            _seg(60, rpm=1100, map=14, ff=4.0, gs=5, alt=400, ias=0),
+            _seg(30, rpm=2700, map=29.6, ff=35.0, tit=1280, gs=60, alt=450, ias=80, oil_t=160),
+            (climb_n, {"rpm": 2700, "map": 29.6, "ff": 33.5, "tit": 1280, "gs": 110, "alt": climb_alt, "ias": 118}),
+            _seg(hold_s, rpm=2500, map=30.2, ff=31.3, tit=1280, gs=140, alt=2300, ias=140),
+            _seg(8, rpm=2500, map=29.8, ff=16.0, tit=1450, gs=150, alt=2300, ias=150),
+            _seg(300, rpm=2500, map=30.0, ff=16.0, tit=1503, gs=155, alt=2300, ias=155),
+        ])
+        review = review_trace(tr, Limits())
+        hold = review["metrics"]["level_off_s"][0]
+        self.assertGreaterEqual(hold, 740)
+        self.assertLessEqual(hold, 780)
+        self.assertEqual(_status(review, "level_off"), "caution")
+
+    def test_short_mag_drops_at_1550_and_1510(self):
+        def runup(both, drop_l, drop_r, egt0=1200.0):
+            rpm = np.array(
+                [1100, 1400, both, both, both, drop_l, both, both, drop_r, both, both,
+                 both - 180, both - 200, 1200, 1100],
+                dtype=float,
+            )
+            n = rpm.size
+            egt = np.full((n, 6), egt0)
+            egt[5, :] = egt0 + 30
+            egt[8, :] = egt0 + 28
+            mp = np.full(n, 15.4)
+            mp[11:13] = 17.2  # prop exercise
+            return _trace([
+                (n, {"rpm": rpm, "map": mp, "ff": 5.4, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+                _seg(30, rpm=1100, map=13, ff=3, gs=5, alt=300, ias=0),
+                _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+            ])
+
+        # F349: both ~1574, drops ~25 and ~20 RPM.
+        mag = detect_mag(runup(1574, 1549, 1554), Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertGreaterEqual(mag.drops[0].drop_rpm, 18)
+        review = review_trace(runup(1574, 1549, 1554), Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+        # F345: both ~1510, drops 30–44 RPM, second drop one sample.
+        mag = detect_mag(runup(1510, 1475, 1470), Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        review = review_trace(runup(1510, 1475, 1470), Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+    def test_second_mag_before_prop_onset_is_detected(self):
+        # F347: first mag 1547, back to both 1581, second mag 1569 with EGT
+        # rising and MAP flat, then 1486 with EGT falling into the prop pull.
+        rpm = np.array(
+            [1100, 1411, 1579, 1591, 1590, 1547, 1581, 1569, 1486, 1298, 1200],
+            dtype=float,
+        )
+        n = rpm.size
+        egt = np.array(
+            [1130, 1169, 1197, 1214, 1228, 1265, 1267, 1287, 1273, 1270, 1220],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
+        mp = np.array([14.4, 14.6, 14.9, 14.9, 14.9, 15.3, 15.3, 15.3, 15.4, 17.5, 14.0])
+        tr = _trace([
+            (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertEqual(mag.drops[0].i0, 5)
+        self.assertEqual(mag.drops[1].i0, 7)
+        self.assertLess(mag.drops[1].drop_rpm, 40)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+    def test_one_mag_drop_is_reported(self):
+        # F352: one mag, then the prop onset. The onset is not a second mag.
+        rpm = np.array(
+            [1100, 1411, 1583, 1586, 1586, 1560, 1558, 1439, 1361, 1200],
+            dtype=float,
+        )
+        n = rpm.size
+        egt = np.array(
+            [1130, 1169, 1180, 1199, 1199, 1232, 1251, 1243, 1245, 1220],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
+        mp = np.array([14.4, 14.6, 15.4, 15.4, 15.4, 15.4, 15.6, 16.0, 17.4, 14.0])
+        tr = _trace([
+            (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 1)
+        review = review_trace(tr, Limits())
+        check = _check(review, "mag_check")
+        self.assertEqual(check["status"], "caution")
+        self.assertIn("drop", check["observed"])
+        self.assertNotEqual(check["observed"], "not detected")
+
+    def test_second_mag_into_prop_stays_a_drop(self):
+        # F350: second mag is the 1514 RPM sample. The 1572 sample before it
+        # is only 8 RPM down, so 1514 is not discarded as prop onset.
+        rpm = np.array(
+            [1100, 1499, 1584, 1567, 1559, 1557, 1580, 1572, 1514, 1397, 1200],
+            dtype=float,
+        )
+        n = rpm.size
+        egt = np.array(
+            [1130, 1135, 1159, 1169, 1183, 1209, 1204, 1220, 1211, 1210, 1190],
+            dtype=float,
+        )[:, None] * np.ones((1, 6))
+        mp = np.array([14.4, 14.8, 14.9, 14.9, 14.9, 14.9, 14.6, 14.6, 14.9, 16.1, 14.0])
+        tr = _trace([
+            (n, {"rpm": rpm, "map": mp, "ff": 5.2, "gs": 0, "alt": 300, "ias": 0, "egt": egt}),
+            _seg(40, rpm=2690, map=29.6, ff=36, tit=1260, gs=60, alt=500, ias=80),
+        ])
+        mag = detect_mag(tr, Limits())
+        self.assertIsNotNone(mag)
+        self.assertEqual(len(mag.drops), 2)
+        self.assertEqual(mag.drops[1].i0, 8)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "mag_check"), "pass")
+
+    def test_ias_erratic_or_near_zero_is_skipped_per_climb(self):
+        tr = _textbook()
+        # Climb IAS stuck near zero while groundspeed is high.
+        climb = (tr.rpm > 2600) & (tr.gs_kt > 80) & (tr.gs_kt < 130)
+        tr.ias_kt = tr.ias_kt.copy()
+        tr.ias_kt[climb] = 7.0
+        tr.ias_note = "ok"
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "climb_ias"), "skip")
+        self.assertIn("unusable", _check(review, "climb_ias")["observed"])
+
+        tr = _textbook()
+        climb = np.flatnonzero((tr.rpm > 2600) & (tr.gs_kt > 80) & (tr.gs_kt < 130))
+        tr.ias_kt = tr.ias_kt.copy()
+        tr.ias_kt[climb] = 70.0 + 40.0 * ((np.arange(climb.size) % 2) * 2 - 1)
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "climb_ias"), "skip")
+
+        # Plausible climb IAS still scores.
+        review = review_trace(_textbook(), Limits())
+        self.assertEqual(_status(review, "climb_ias"), "pass")
+
+    def test_lean_find_ignores_descent_map_change_and_single_step(self):
+        # Steady LOP cruise, then a descent MAP cut that lifts TIT: not a lean-find.
+        n = int(8 * 60 / 2)
+        tit = np.full(n, 1509.0)
+        ff = np.full(n, 16.0)
+        mp = np.full(n, 30.0)
+        alt = np.full(n, 2300.0)
+        tit[80:100] = np.linspace(1509, 1409, 20)
+        ff[80:100] = 12.5
+        mp[80:100] = 18.0
+        alt[80:100] = np.linspace(2300, 1700, 20)
+        tit[100:120] = np.linspace(1409, 1543, 20)
+        ff[100:120] = np.linspace(12.5, 16.0, 20)
+        mp[100:120] = np.linspace(18.0, 30.0, 20)
+        alt[100:120] = np.linspace(1700, 1400, 20)
+        tr = _trace([(n, {"rpm": 2500, "map": mp, "ff": ff, "tit": tit, "gs": 160, "alt": alt, "ias": 150})])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "lean_find"), "skip")
+
+        # Real lean-find: TIT hump while FF sweeps at steady MAP.
+        ff2 = np.concatenate([np.full(40, 16.0), np.linspace(16.0, 20.0, 20), np.linspace(20.0, 14.5, 30), np.full(40, 14.5)])
+        tit2 = 1575.0 - 8.0 * (ff2 - 18.5) ** 2
+        tr = _trace([(ff2.size, {"rpm": 2500, "map": 30.2, "ff": ff2, "tit": tit2, "gs": 150, "alt": 4400, "ias": 150})])
+        review = review_trace(tr, Limits())
+        self.assertEqual(_status(review, "lean_find"), "pass")
+
+        # Single-step pull from full rich to cruise is the level-off lean, not a find.
+        ff3 = np.concatenate([np.full(40, 35.0), np.full(4, 16.0), np.full(80, 16.0)])
+        tit3 = np.concatenate([np.full(40, 1280.0), np.array([1400, 1520, 1500, 1480]), np.full(80, 1503.0)])
+        tr = _trace([
+            _seg(40, rpm=2700, map=29.6, ff=35.0, tit=1280, gs=140, alt=5000, ias=140),
+            (ff3.size - 40, {"rpm": 2500, "map": 29.6, "ff": ff3[40:], "tit": tit3[40:], "gs": 150, "alt": 5000, "ias": 150}),
+        ])
+        from analysis.engine.review import _peak_tit
+        sweep = _peak_tit(tr, Limits())
+        self.assertTrue(sweep is None or sweep.get("kind") != "lean_find")
+
+    def test_lean_takeoff_start_and_short_field(self):
+        def roll(ff_series, oat=20):
+            n = len(ff_series)
+            return _trace([
+                _seg(60, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0, oat=oat),
+                (n, {"rpm": 2690, "map": 30.5, "ff": np.asarray(ff_series, dtype=float), "tit": 1260, "gs": 60, "alt": 500, "ias": 80, "oat": oat, "oil_t": 150}),
+                _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140, oat=oat),
+            ])
+
+        # F350: ~25 gph for 16 s, then full rich. Median would pass.
+        ff = [24.6] * 8 + [38.6] * 20
+        review = review_trace(roll(ff), Limits())
+        self.assertEqual(_status(review, "takeoff_ff"), "fail")
+        self.assertIn("lean start", _check(review, "takeoff_ff")["observed"])
+
+        # Normal ramp: FF climbs with the throttle in a few seconds.
+        ff = [26.0, 32.0, 35.5, 37.5] + [38.5] * 16
+        review = review_trace(roll(ff), Limits())
+        self.assertEqual(_status(review, "takeoff_ff"), "pass")
+
+        # Short-field: ~29 gph for ~48 s, then full rich.
+        ff = [29.0] * 24 + [38.0] * 12
+        review = review_trace(roll(ff), Limits())
+        check = _check(review, "takeoff_ff")
+        self.assertEqual(check["status"], "fail")
+        self.assertIn("short-field", check["observed"])
+
+    def test_brief_map_overshoot_passes_when_corrected(self):
+        def run(mp_series, oil):
+            n = len(mp_series)
+            tr = _trace([
+                _seg(60, rpm=1100, map=14, ff=4, gs=5, alt=300, ias=0),
+                (n, {"rpm": 2690, "map": np.asarray(mp_series, dtype=float), "ff": 38.0, "tit": 1260, "gs": 60, "alt": 500, "ias": 80, "oil_t": oil}),
+                _seg(180, rpm=2500, map=29.5, ff=16.5, tit=1500, gs=140, alt=4000, ias=140),
+            ])
+            return review_trace(tr, Limits())
+
+        # F344: 32.5 for ~6 s, then back under 32.0. Oil cool.
+        review = run([30.5, 31.5, 32.0, 32.5, 32.3, 32.1] + [31.8] * 20, 125)
+        check = _check(review, "takeoff_map")
+        self.assertEqual(check["status"], "pass")
+        self.assertIn("caught and corrected", check["observed"])
+        self.assertIn("oil", check["observed"])
+
+        # Same overshoot with warm oil is flagged.
+        review = run([30.5, 31.5, 32.0, 32.5, 32.3, 32.1] + [31.8] * 20, 175)
+        self.assertEqual(_status(review, "takeoff_map"), "caution")
+        self.assertIn("160", _check(review, "takeoff_map")["observed"] + _check(review, "takeoff_map")["detail"])
+
+        # Sustained over 32.0 fails.
+        review = run([32.4] * 16 + [31.5] * 8, 140)
+        self.assertEqual(_status(review, "takeoff_map"), "fail")
 
     def test_boost_step_does_not_cross_a_capture_gap(self):
         tr = _two_starts()

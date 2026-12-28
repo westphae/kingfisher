@@ -59,11 +59,18 @@ Defaults are AFMS Rev K where the supplement states a number:
 - Takeoff fuel flow 35 gph below 80°F OAT, 34 at 81–90°F, 33 above 90°F.
   The table is a minimum: more than 1.5 gph under it fails and a richer
   takeoff passes (41–42 gph on cold 11/27/26 takeoffs is fine). The OAT is
-  the EDM's, which reads warm after a ground run.
+  the EDM's, which reads warm after a ground run. A lean start of the roll
+  is scored even when the later median recovers. The first seconds, while
+  fuel flow is still climbing with the throttle, are the normal ramp.
+  About 28 gph held 30–60 s then full rich matches Eric's short-field
+  setting and is still flagged, with that note. A takeoff roll at 20 gph
+  or more still counts as a takeoff, so a lean start is scored.
 - Takeoff TIT 1250–1320°F. Climb TIT 1260–1310°F. TIT redline 1650°F.
-- Full-throttle MAP 29.6 in Hg. With the EDM as primary, yellow runs to
-  32.0 and anything over 32.0 on takeoff is a hard redline (fail, cold oil
-  or not). 30–32 is accepted briefly with oil under 170°F.
+- Takeoff MAP at or below 32.0 in Hg passes. A brief excursion over 32.0
+  that is quickly corrected passes with a note that it was caught;
+  sustained or uncorrected time over 32.0 fails. Whenever MAP exceeds 32.0
+  the oil temperature at that time is reported, and oil about 160°F or
+  warmer is flagged.
 - Climb 2700 RPM (2650 is the noise-abatement set), wide-open throttle,
   full rich about 35 gph, hottest CHT under 380°F. 410°F is the review's
   fail below the 460°F redline. Climb IAS 115–120 KIAS when IAS is usable.
@@ -72,10 +79,17 @@ Defaults are AFMS Rev K where the supplement states a number:
   altitude flown level (`level_off_lead_ft`), to the last full-rich sample
   before the pull; the climb before it is not counted. 340 and 341
   (11/27/26) hold 56 s this way, where the old count from the climb gave
-  204 and 228 s. Without an altitude the old count is the fallback.
+  204 and 228 s. A long full-rich hold is measured in full. Without an
+  altitude the old count is the fallback.
 - Mag check at 1600 RPM (the AFMS says 1700; Eric's prop requires 1600,
-  `mag_rpm_target`), about 5 s per mag, drop at most 150 RPM, the two sides
-  within 50 RPM. One low EDM sample counts as a drop.
+  `mag_rpm_target`; both-mags is often 1,500–1,600), about 5 s per mag,
+  drop at most 150 RPM, the two sides within 50 RPM. One low EDM sample
+  counts as a drop. Short 2–4 s drops of 20–30 RPM count. EGT rise tells
+  a mag drop from the prop exercise (MAP rises as RPM falls). A second mag
+  that runs into the prop exercise still counts when EGT rises and MAP
+  stays flat; the following sample, where RPM drops further and EGT falls,
+  is the prop onset. One detected drop is reported as a partial check, not
+  as "not detected".
 - Cruise wide open at 2500 RPM / 15.5–17.5 gph or 2300 RPM / 14.0–16.0 gph,
   never below 2300. Lean of peak at least 60°F, ideally 50–100. The red box
   is between 50°F lean of peak and 125°F rich of peak above 65% power.
@@ -98,15 +112,14 @@ A cruise RPM within 75 RPM of a stored entry uses it. With no entry, the
 cruise-mixture and red-box checks are skips that say "no reference peak for
 N RPM", not failures. A lean find in the scored
 flight is reported but not expected; a flight without one skips that line.
+A lean-find is a deliberate mixture sweep at steady MAP and RPM. A TIT
+rise from a descent or MAP change is not a lean-find, and a single-step
+mixture pull is not one either.
 
-2500 RPM has a provisional entry until it is flown: peak fuel flow 17.6 gph,
-Eric's estimate of the 2300 peak scaled by RPM (16.2 × 2500/2300), with no
-peak TIT. Against it, lean of peak is the fuel flow under 17.6 gph, shown
-in gph and as an estimate in °F at 32°F per gph (the low end of the
-flight 306 lean slope, so it under-credits LOP; 60°F ≈ 1.9 gph). Results
-say "provisional peak" and are never worse than a caution. Rich of the
-estimate, the red box is a skip because ROP depth needs a peak TIT. The
-descent TIT comparison is skipped. Recording a real 2500 peak replaces
+2500 RPM peak TIT is 1,580°F, measured on the 19 Dec 2026 lean-finds:
+F345 peaked at 1,579°F at 15:53 CST near 8,600 ft, and F344 peaked at
+1,575°F at 4,400 ft. Cruise mixture and the red box use peak TIT minus
+cruise TIT, the same way as 2300 RPM. Recording a later peak replaces
 the whole entry.
 
 To record a new peak after a lean-find flight:
@@ -134,7 +147,7 @@ fingerprint, so the next engine run re-reviews every flight.
   45 psi to hold rated MAP up high.
 
 These are review judgments, not lines in the supplement. Eric accepted the
-current defaults: cold-oil MAP under 170°F for at most 90 seconds, CHT
+current defaults: takeoff MAP at or below 32.0 in Hg passes, CHT
 fail at 410°F, a missing mag check as a caution, taxi lean at 6 gph, and
 vapor residual at 0.35 gph. The other inferred sizes stay as coded: boost
 steps from the 11/11 ground test (LO about +0.5 gph and +20°F EGT, HI
@@ -153,8 +166,9 @@ on a flight that had a takeoff is a caution, not a failed drop.
 
 Altitude is `press_alt` when that table exists, otherwise `gps.alt_msl`.
 The scorecard names which one it used. IAS comes from `airspeed.ias_kt`.
-A series that sits on 230 kt, or that does not agree with groundspeed, is
-reported as unusable and the climb-speed check is skipped.
+A series that sits on 230 kt, sits near zero, jumps around, or does not
+agree with GPS groundspeed is unusable. IAS is judged per climb segment,
+so one bad stretch does not skip a good climb or score a bad one.
 
 CHT3 is compared with the mean of the other cylinders in climb and cruise.
 Eric's probe runs about 14–18°F hot, with a few degrees of wiggle. The
@@ -181,9 +195,11 @@ the default path.
 
 `analysis-cache/engine/<capture>.json` plus `summary.json` and `state.json`.
 A flight is recomputed when any covering database mtime or size changes.
-After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 4
-on 12/27/26: one review per capture, clock-step correction) or a limits
-change, an unchanged flight keeps its older review and the run logs how
+After a `REVIEWER_VERSION` bump in `analysis/engine/cache.py` (version 7
+on 12/27/26: measured 2500 RPM peak, mag, IAS, lean-find, takeoff FF/MAP,
+a second mag that runs into the prop onset, and takeoff MAP at or below
+32.0 always passes)
+or a limits change, an unchanged flight keeps its older review and the run logs how
 many are stale; nothing automatic re-reads every flight DB. Refresh one
 flight with `engine --refresh-db <file>.db` (repeatable), or every flight
 with `engine --all`. The hourly ingest uses `engine --changed`, which
