@@ -42,7 +42,8 @@ download (spans live in `ingest.json`; `ALIGN_VERSION` and
 fit use `clock_offsets` so a pre-step timeline does not overlap a
 different flight. `engine --changed`
 reviews only changed DBs and new or changed raw files; `engine --all` and
-`engine --resync-jpi` are the manual full passes. Each JPI capture is
+`engine --resync-jpi` are the manual full passes. `engine --refresh-jpi NAME`
+re-parses one raw download. Each JPI capture is
 one engine review, keyed by its clock-corrected start when a recording
 holds several flights or a flight spans recordings. A `REVIEWER_VERSION` or
 limits change leaves unchanged flights' reviews stale (logged) instead of

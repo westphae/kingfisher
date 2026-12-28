@@ -249,6 +249,7 @@ def review_all(
     previous_summary: dict | None = None,
     resync_jpi: bool = False,
     refresh: set[str] | frozenset[str] | None = None,
+    refresh_jpi: set[str] | frozenset[str] | None = None,
 ) -> tuple[list[dict], dict]:
     """Merged flight DBs, plus raw JPI flights that were never merged.
 
@@ -265,8 +266,12 @@ def review_all(
     Only a new or changed file (mtime/size) is parsed and reviewed. A file
     whose cached review came from an older ``REVIEWER_VERSION`` or limits is
     reused as-is and counted in ``n_jpi_stale``; ``resync_jpi`` (``engine
-    --resync-jpi``) or ``force`` re-reviews every raw file. Nothing in the
-    automatic path re-reads every download.
+    --resync-jpi``) or ``force`` re-reviews every raw file. ``refresh_jpi``
+    (``engine --refresh-jpi NAME``) re-parses only the named downloads.
+    When a capture that a flight DB used to cover is gone, that download is
+    re-parsed so a seeded cache that omitted DB-backed flights can fall
+    back to a JPI-only review. Nothing in the automatic path re-reads every
+    download.
     """
     flights_dir = Path(flights_dir)
     cache_dir = Path(cache_dir) if cache_dir is not None else None
@@ -299,6 +304,7 @@ def review_all(
         jpi_changed = any(path.stat().st_mtime > summary_mtime + 2 for path in jpi_paths)
 
     refresh = frozenset(Path(n).name for n in (refresh or ()))
+    refresh_jpi_names = {Path(n).name for n in (refresh_jpi or ())}
     reviews: list[dict] = []
     n_reviewed = 0
     n_reused = 0
@@ -348,8 +354,9 @@ def review_all(
         if force or not prev_captures or not prev_dbs:
             indexed = index_captures(db_paths)
             new_captures = {cid: [p.name for p in members] for cid, members in indexed.items()}
-        elif changed_names:
-            # Refresh capture ids only for DBs whose bytes changed.
+        elif changed_names or any(n not in by_name for names in prev_captures.values() for n in names):
+            # Refresh capture ids for DBs whose bytes changed, and drop
+            # recordings that are no longer on disk.
             for cid, names in list(new_captures.items()):
                 kept = [n for n in names if n not in changed_names and n in by_name]
                 if kept:
@@ -443,8 +450,20 @@ def review_all(
     n_jpi_parsed = 0
     n_jpi_stale = 0
     if jpi_dir is not None and Path(jpi_dir).is_dir():
-        covered = [(r.get("t0_unix"), r.get("t1_unix")) for r in reviews if r.get("t0_unix")]
+        db_reviews = list(reviews)
         covered_captures = _db_capture_ids(reviews, db_paths)
+        gone = {cid for cid in prev_captures if cid not in new_captures}
+        gone.update(cid for cid in prev_captures if cid not in covered_captures)
+        for row in prev_rows.values():
+            if row.get("source") == "jpi":
+                continue
+            cid = row.get("capture_id")
+            if cid and str(cid) not in covered_captures:
+                gone.add(str(cid))
+        for cid in gone:
+            name = _jpi_file_of_capture(cid)
+            if name:
+                refresh_jpi_names.add(name)
         raw, jstats = _raw_jpi_reviews(
             jpi_paths,
             limits,
@@ -453,21 +472,28 @@ def review_all(
             prev_rows=prev_rows,
             prev_state=state,
             force=force or resync_jpi,
+            refresh=refresh_jpi_names,
         )
         n_jpi_parsed = jstats["parsed"]
         n_jpi_stale = jstats["stale"]
         n_reviewed += jstats["reviewed"]
+        raw_covered: list[tuple] = []
         for review in raw:
             raw_cid = _raw_capture_id(review)
             if raw_cid and raw_cid in covered_captures:
                 continue
             t0 = review.get("t0_unix")
             t1 = review.get("t1_unix") or t0
-            if t0 and _overlaps_any(float(t0), float(t1 or t0), covered):
+            if t0 and _raw_hidden_by_db(float(t0), float(t1 or t0), raw_cid, db_reviews):
+                continue
+            # Same-download flights share the EDM clock, so a 15 min pad
+            # would hide a later takeoff (F343 after F342). Duplicates of
+            # one flight in overlapping downloads still overlap in time.
+            if t0 and _overlaps_any(float(t0), float(t1 or t0), raw_covered, slack=0.0):
                 continue
             reviews.append(review)
             if t0:
-                covered.append((t0, t1 or t0))
+                raw_covered.append((t0, t1 or t0))
             if jstats["reused_sessions"].get(review.get("session")):
                 n_reused += 1
 
@@ -525,6 +551,7 @@ def _raw_jpi_reviews(
     prev_rows: dict,
     prev_state: dict,
     force: bool,
+    refresh: set[str] | frozenset[str] | None = None,
 ) -> tuple[list[dict], dict]:
     """Reviews for every flight in the raw downloads, parsing only new or changed files.
 
@@ -532,18 +559,27 @@ def _raw_jpi_reviews(
     ``limits_fingerprint``, and the flight reviews. A ledger from before this
     cache existed is seeded from the previous summary rows when the file stamp
     still matches ``state.json``, so the first run after upgrading does not
-    parse every download.
+    parse every download. Seeded rows omit flights that were DB-backed at
+    seed time; ``refresh`` re-parses those named files when a capture is no
+    longer covered.
     """
     fp = limits_fingerprint(limits)
+    refresh_names = {Path(n).name for n in (refresh or ())}
     out: list[dict] = []
     stats = {"parsed": 0, "reviewed": 0, "stale": 0, "reused_sessions": {}}
     for path in jpi_paths:
         stamp = file_stamp(path)
         entry_path = jpi_cache_path(cache_dir, path.name) if cache_dir is not None else None
-        entry = None if (force or entry_path is None) else _load_jpi_entry(entry_path)
+        force_this = force or path.name in refresh_names
+        entry = None if (force_this or entry_path is None) else _load_jpi_entry(entry_path)
         if entry is not None and entry.get("stamp") != stamp:
             entry = None
-        if entry is None and not force and entry_path is not None and prev_jpi.get(path.name) == stamp:
+        if (
+            entry is None
+            and not force_this
+            and entry_path is not None
+            and prev_jpi.get(path.name) == stamp
+        ):
             prefix = f"{path.name}#"
             rows = [
                 _review_from_summary_row(row)
@@ -798,11 +834,59 @@ def _raw_capture_id(review: dict) -> str | None:
     return None
 
 
-def _overlaps_any(t0: float, t1: float, covered: list[tuple]) -> bool:
+def _jpi_file_of_capture(capture_id: str | None) -> str | None:
+    """``U261112.JPI#333`` → ``U261112.JPI``."""
+    if not capture_id or "#" not in str(capture_id):
+        return None
+    name = str(capture_id).split("#", 1)[0]
+    return name or None
+
+
+def _same_download_other_flight(raw_cid: str | None, db_cid: str | None) -> bool:
+    """True when both captures come from one download but are different flights."""
+    if not raw_cid or not db_cid or raw_cid == db_cid:
+        return False
+    raw_file = _jpi_file_of_capture(raw_cid)
+    db_file = _jpi_file_of_capture(db_cid)
+    return bool(raw_file and raw_file == db_file)
+
+
+def _raw_hidden_by_db(
+    t0: float,
+    t1: float,
+    raw_cid: str | None,
+    db_reviews: list[dict],
+) -> bool:
+    """A raw flight already scored from a DB, allowing for JPI clock offset.
+
+    Capture id is checked by the caller. Time matching uses the ±15 min
+    alignment window so a clock-corrected DB span still covers the raw
+    download. A different flight from the same download is never hidden
+    that way: F342 and F343 are 9 minutes apart on the EDM clock.
+    """
+    for review in db_reviews:
+        db_cid = review.get("capture_id")
+        if db_cid and _same_download_other_flight(raw_cid, str(db_cid)):
+            continue
+        a = review.get("t0_unix")
+        if a is None:
+            continue
+        if _overlaps_any(t0, t1, [(a, review.get("t1_unix"))], slack=_OVERLAP_S):
+            return True
+    return False
+
+
+def _overlaps_any(
+    t0: float,
+    t1: float,
+    covered: list[tuple],
+    *,
+    slack: float = _OVERLAP_S,
+) -> bool:
     for a, b in covered:
         if a is None:
             continue
         end = a if b is None else b
-        if min(t1, end) - max(t0, a) > -_OVERLAP_S:
+        if min(t1, end) - max(t0, a) > -slack:
             return True
     return False

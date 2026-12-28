@@ -50,6 +50,15 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         help="with --changed: re-review this flight DB (file name) even if unchanged, "
         "e.g. after a reviewer change; repeatable. Other stale reviews are kept.",
     )
+    p.add_argument(
+        "--refresh-jpi",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --changed: re-parse this raw U*.JPI download even if unchanged, "
+        "e.g. after a seeded cache omitted a flight that is no longer DB-backed; "
+        "repeatable. Other raw files are left cached.",
+    )
     p.add_argument("--jpi", type=Path, default=None, help="review a raw EDM-930 download (no Kingfisher DB)")
     p.add_argument(
         "--jpi-flight",
@@ -74,6 +83,7 @@ def cmd_engine(args: argparse.Namespace) -> int:
         and not getattr(args, "changed", False)
         and not getattr(args, "resync_jpi", False)
         and not getattr(args, "refresh_db", None)
+        and not getattr(args, "refresh_jpi", None)
         and args.jpi is None
     ):
         # Incremental over --flights-dir is the default timer path.
@@ -127,6 +137,7 @@ def cmd_engine(args: argparse.Namespace) -> int:
         force=force,
         resync_jpi=resync,
         refresh=set(getattr(args, "refresh_db", None) or []),
+        refresh_jpi=set(getattr(args, "refresh_jpi", None) or []),
     )
     print(
         f"engine: {stats['n_dbs']} flight DB(s), {stats['n_reviewed']} reviewed, "
