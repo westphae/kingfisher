@@ -143,6 +143,37 @@ func TestRemovedHubBMP580WithoutAlias(t *testing.T) {
 	}
 }
 
+func TestRemovedStatusNullClearsStaleList(t *testing.T) {
+	vm := newRemovedVM(t)
+	if _, err := vm.RunString(`
+		var previous = ["ups", "ahrs"];
+		var fromNull = KFRemoved.listFromStatus(null);
+		var fromEmpty = KFRemoved.listFromStatus([]);
+		var fromMissing = KFRemoved.listFromStatus(undefined);
+		var fromList = KFRemoved.listFromStatus(["ups"]);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if got := evalRemovedStr(t, vm, `JSON.stringify(fromNull)`); got != "[]" {
+		t.Fatalf("null removed_streams should become [], got %s", got)
+	}
+	if got := evalRemovedStr(t, vm, `JSON.stringify(fromEmpty)`); got != "[]" {
+		t.Fatalf("empty array should stay [], got %s", got)
+	}
+	if !removedBool(t, vm, `fromMissing === null`) {
+		t.Fatal("missing removed_streams must not be treated as a new list")
+	}
+	if got := evalRemovedStr(t, vm, `JSON.stringify(fromList)`); got != `["ups"]` {
+		t.Fatalf("array should pass through, got %s", got)
+	}
+	if removedBool(t, vm, `KFRemoved.isRemoved("ups", new Set(fromNull), true, {status:"ok"})`) {
+		t.Fatal("after null status list, ups must not stay hidden")
+	}
+	if !removedBool(t, vm, `KFRemoved.isRemoved("ups", new Set(previous), true, {status:"ok"})`) {
+		t.Fatal("sanity: previous list hid ups")
+	}
+}
+
 func evalRemovedStr(t *testing.T, vm *goja.Runtime, expr string) string {
 	t.Helper()
 	v, err := vm.RunString(expr)

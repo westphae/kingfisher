@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/westphae/kingfisher/internal/config"
@@ -36,5 +38,27 @@ func TestFilterSnapshotDropsRemovedStreams(t *testing.T) {
 	got = filterSnapshot(cfg, snap)
 	if _, ok := got.Devices["ups"]; !ok {
 		t.Fatal("re-enabled ups should reappear")
+	}
+}
+
+func TestRemovedStreamsStatusJSONEmptyArray(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.UPS.Enabled = true
+	got := removedStreams(cfg, nil, nil)
+	if got == nil {
+		t.Fatal("removed_streams must be a non-nil slice when nothing is removed")
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %v, want empty", got)
+	}
+	b, err := json.Marshal(map[string]any{"removed_streams": got})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"removed_streams":null`) {
+		t.Fatalf("status JSON encoded null: %s", b)
+	}
+	if !strings.Contains(string(b), `"removed_streams":[]`) {
+		t.Fatalf("status JSON = %s, want removed_streams:[]", b)
 	}
 }

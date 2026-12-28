@@ -98,3 +98,15 @@ func TestRemovedStreams_sorted(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestRemovedStreams_emptyIsNonNil(t *testing.T) {
+	c := Defaults()
+	c.UPS.Enabled = true
+	got := c.RemovedStreams([]string{"gps", "ups", "system", "ahrs", "compass"})
+	if got == nil {
+		t.Fatal("RemovedStreams must return []string{} when nothing is removed, not nil")
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}

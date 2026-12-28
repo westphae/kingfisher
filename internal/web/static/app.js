@@ -1680,8 +1680,11 @@ async function refreshStatus() {
     state.podLink = s.pod || null;
     state.clock = s.clock || null;
     state.ups = s.ups || null;
-    if (Array.isArray(s.removed_streams)) {
-      state.removedStreams = new Set(s.removed_streams);
+    const removedList = window.KFRemoved
+      ? KFRemoved.listFromStatus(s.removed_streams)
+      : (Array.isArray(s.removed_streams) ? s.removed_streams : (s.removed_streams === null ? [] : null));
+    if (removedList) {
+      state.removedStreams = new Set(removedList);
       state.removedStreamsReady = true;
     }
     pruneRemovedDevices();

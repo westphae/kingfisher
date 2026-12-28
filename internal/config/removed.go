@@ -59,6 +59,9 @@ func (c *Config) RemovedStreams(candidates []string) []string {
 		out = append(out, name)
 	}
 	sort.Strings(out)
+	if out == nil {
+		return []string{}
+	}
 	return out
 }
 

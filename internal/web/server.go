@@ -364,7 +364,11 @@ func removedStreams(cfg *config.Config, listed, iio []string) []string {
 			cands = append(cands, kernel, d.StreamName(kernel))
 		}
 	}
-	return cfg.RemovedStreams(cands)
+	out := cfg.RemovedStreams(cands)
+	if out == nil {
+		return []string{}
+	}
+	return out
 }
 
 func (s *Server) healthReport(ctx context.Context, cfg *config.Config, free any) health.Report {

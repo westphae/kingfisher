@@ -71,7 +71,16 @@ const KFRemoved = (function () {
     return fromConfig(name, cfg);
   }
 
-  return { isRemoved, fromConfig, configLooksLoaded, streamName };
+  // /api/status removed_streams: an array, or null from an older encoder
+  // when nothing is removed. A present null is an empty list so a stale
+  // hide list cannot stick after every stream is re-enabled.
+  function listFromStatus(value) {
+    if (value === null) return [];
+    if (Array.isArray(value)) return value;
+    return null;
+  }
+
+  return { isRemoved, fromConfig, configLooksLoaded, streamName, listFromStatus };
 })();
 
 if (typeof window !== 'undefined') window.KFRemoved = KFRemoved;
