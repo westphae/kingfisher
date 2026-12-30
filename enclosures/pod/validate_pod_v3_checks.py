@@ -509,6 +509,8 @@ def check_glands_open(r, pod) -> None:
     cls = BRepClass3d_SolidClassifier(cup.wrapped)
     bmp = pod.BOARDS["BMP581"]
     # Glands stay on BMP_GLAND_Y. The board sits deeper than that plane.
+    # The opening is a slot from GLAND_SLOT_Y0 through the mouth, so sample
+    # both the seated-plug height and a point just below the mouth.
     y_mid = pod.BMP_GLAND_Y + 0.5 * bmp["comp"]
     bad = []
     for c in bmp["conns"]:
@@ -556,6 +558,70 @@ def check_glands_open(r, pod) -> None:
         r.fail("S4 gland too narrow for a 7.0 mm Qwiic plug: " + "; ".join(narrow))
     else:
         r.ok("S4 both glands clear a 7.0 mm flanged Qwiic plug")
+
+    # The slot has to stay open up to the mouth.  A closed hole with a lip
+    # below Y_LAND is what made "mate above the posts, then lower" fail.
+    lip = []
+    y_mouth = pod.Y_LAND - 0.25
+    for c in bmp["conns"]:
+        cz = bmp["z0"] + c["at"]
+        if c["edge"] == "fore":
+            x = 0.5 * (pod.CUP_X0 + pod.BAY_X0)
+        else:
+            x = 0.5 * (pod.BAY_X1 + pod.CUP_X1)
+        cls.Perform(gp_Pnt(x, y_mouth, cz), 1e-7)
+        if cls.State() in (TopAbs_IN, TopAbs_ON):
+            lip.append(f"{c['name']} still closed at the mouth")
+    if lip:
+        r.fail("S4 gland slot does not reach the cup mouth: " + "; ".join(lip))
+    else:
+        r.ok("S4 both gland slots open through the cup mouth")
+
+
+def check_bmp_slot_insertion(r, pod) -> None:
+    """S4' — the BMP581 must drop onto its posts with both Qwiic plugs mated.
+
+    The plugs stick out past the board edges, so they have to travel down the
+    gland slots.  Sweep the seated board and both mated plugs from above the
+    mouth to the posts and require that path clear of the cup.
+    """
+    import cadquery as cq
+
+    cup = pod.build_static_bay_cup()
+    bmp = pod.BOARDS["BMP581"]
+    y = pod.board_y(bmp)
+    pcb = bmp.get("pcb", pod.PCB_T)
+    # Seated plug: 7.0 mm wide, 2.8 mm thick, 6.0 mm past the board edge.
+    plug_w, plug_t, plug_l = 7.0, 2.8, 6.0
+    zc = bmp["z0"] + bmp["conns"][0]["at"]
+    y0 = y
+    y1 = y + plug_t
+
+    def box(x0, x1, ya, yb, z0, z1):
+        return (cq.Workplane("XY").transformed(offset=(x0, ya, z0))
+                .box(x1 - x0, yb - ya, z1 - z0, centered=(False, False, False)))
+
+    parts = [
+        box(bmp["x0"], bmp["x0"] + bmp["L"], y - pcb, y,
+            bmp["z0"], bmp["z0"] + bmp["W"]),
+        box(bmp["x0"] - plug_l, bmp["x0"], y0, y1, zc - plug_w / 2, zc + plug_w / 2),
+        box(bmp["x0"] + bmp["L"], bmp["x0"] + bmp["L"] + plug_l, y0, y1,
+            zc - plug_w / 2, zc + plug_w / 2),
+    ]
+    tool = parts[0].union(parts[1]).union(parts[2])
+    hits = []
+    # Start above the mouth and step down to the seated plane.
+    travel = (pod.Y_LAND + 4.0) - y
+    for i in range(9):
+        dy = travel * (1.0 - i / 8.0)
+        moved = tool.translate((0, dy, 0))
+        vol = cup.val().intersect(moved.val()).Volume()
+        if vol > 1.0:
+            hits.append(f"dy {dy:.2f} mm hits {vol:.1f} mm^3")
+    if hits:
+        r.fail("S4' BMP insertion with mated plugs fouls the cup: " + "; ".join(hits[:4]))
+    else:
+        r.ok("S4' BMP581 drops onto its posts with both Qwiic plugs mated")
 
 
 def check_boss_supported(r, pod) -> None:

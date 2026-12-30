@@ -250,6 +250,7 @@ def check_geometry(r: CheckResult) -> None:
     g.check_cover_clears_components(r, pod)
     g.check_boss_supported(r, pod)
     g.check_glands_open(r, pod)
+    g.check_bmp_slot_insertion(r, pod)
     g.check_bmp_floor(r, pod)
     g.check_aero(r, pod)
     g.check_flats(r, pod)
