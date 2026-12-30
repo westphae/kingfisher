@@ -166,8 +166,9 @@ pod x = 7.25. Consequences:
 
 - the forward stop is a **bigger** step than the shoulder it replaces
   (1.11 mm of radius vs 0.86 mm);
-- the nose mouth now sits on the **Ø10.65 smooth barrel**, so the bore is
-  Ø11.05 and the lip is still `NOSE_LIP_WALL` = 1.6 mm of PETG;
+- the nose mouth now sits on the **Ø10.65 smooth barrel**. The mouth bore is
+  Ø14.05 and the bulkhead bore is Ø13.45, and the lip is still
+  `NOSE_LIP_WALL` = 1.6 mm of PETG;
 - the split clamp still grips the **thread** — v2 already did
   (`CLAMP_LEN = SUN_THREAD_LEN - 1.5`), just 21 mm further aft;
 - the SUN aft face moves to pod x = **79**, freeing 24 mm that goes into the

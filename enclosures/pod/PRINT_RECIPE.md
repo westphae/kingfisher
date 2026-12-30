@@ -125,7 +125,10 @@ skin looks fuzzy or stringy.
 
 1. Remove supports carefully from the outer skin (cosmetic + aero face).
 2. Deburr mating flange, SUN cradle bore / barb bay, panel USB/rocker/LED holes,
-   static holes, screw paths.
+   static holes, screw paths. Dry-fit the SUN through the nose mouth. The CAD
+   bore is circular, Ø14.05 at the mouth and Ø13.45 through the bulkhead. If
+   the printed hole is tight or oblong, chase it round and even. Do not scale
+   the STL.
 3. Install **M2.5 heat-set inserts** in the **shell** flange, the four
    **sun_clamp** saddle lands, **every wall-board standoff**, the four
    static-bay **land** inserts, the two **BMP** cup-floor posts, the four

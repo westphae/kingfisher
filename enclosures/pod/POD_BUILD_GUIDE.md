@@ -75,7 +75,7 @@ self-tap PETG.
 
 | Joint | Qty | Screw | Insert lives in |
 |-------|-----|--------|-----------------|
-| Clamshell, midbody (x ≈ 62…168) | 10 | **M2.5×18** | shell flange |
+| Clamshell, midbody (x ≈ 62…168) | 10 | **M2.5×18** | shell flange. Bottom screw at the first station is at x=83, and the next bottom screw is at x=94, so the post clears the MMC5983 |
 | Clamshell, x ≈ 194.5 | 2 | **M2.5×16** | shell flange |
 | Clamshell, x ≈ 221 (boattail) | 2 | **M2.5×14** | shell flange |
 | Clamshell / SUN nose, x = 27, z = 35 | 1 | **M2.5×10** | shell flange |
@@ -349,7 +349,9 @@ Leave the Babysitter **slide switch OFF**.
 The castellated leads are already soldered (section 4.1).
 
 1. Drop the Pro Micro into the pocket on the back of the cup, USB-C aft, bare
-   back on the four pads, component face toward the bowl.
+   back on the four pads, component face toward the bowl. The pocket clears
+   the full 33.51 × 17.70 mm board by 0.55 mm per side. If it still will not
+   drop in, open the pocket evenly. Do not carve only the top lip.
 2. Plug the aft BMP Qwiic cable into the Pro Micro Qwiic. The cable comes out
    of the aft gland and around the cup.
 3. Fit `pm_cover.stl`. Four M2.5×6 into the cup-back inserts.
@@ -606,7 +608,11 @@ Do these with the halves still open.
 | x (mm) | z (mm) | Screw |
 |--------|--------|-------|
 | 27.0 | 35.0 | M2.5×10 |
-| 62.0, 88.5, 115.0, 141.5, 168.0 | 54.7 and 6.3 | M2.5×18 |
+| 62.0 | 54.7 | M2.5×18 |
+| 83.0 | 6.3 | M2.5×18 |
+| 88.5 | 54.7 | M2.5×18 |
+| 94.0, 115.0, 141.5, 168.0 | 6.3 | M2.5×18 |
+| 115.0, 141.5, 168.0 | 54.7 | M2.5×18 |
 | 194.5 | 54.7 and 8.1 | M2.5×16 |
 | 221.0 | 54.7 and 11.5 | M2.5×14 |
 
@@ -629,11 +635,13 @@ for water in the bowl and in the cup.
 
 These are real, and they are **not** changed in this revision:
 
-- **Nose stop.** The nose bore was opened to 0.90 mm radial after printed
-  holes bound on the brass. That bore also passes the threaded band, so the
-  SUN is located by the aft boss and held by the clamp. If you want the
-  Ø10.65→Ø11.76 shoulder to stop the SUN again, the nose bore has to shrink,
-  and print-1 already showed a tight nose bore jams.
+- **Nose stop.** The nose bore is 1.40 mm radial (mouth Ø14.05, bulkhead
+  Ø13.45) after the printed v3 hole was still tight. That bore also passes
+  the threaded band, so the SUN is located by the aft boss and held by the
+  clamp. If you want the Ø10.65→Ø11.76 shoulder to stop the SUN again, the
+  nose bore has to shrink, and print-1 already showed a tight nose bore jams.
+  The CAD mouth is circular. If the printed hole is oblong, chase it round;
+  do not scale the STL.
 - **Static port station.** The array sits at 59 % of body length. The written
   band is 40–60 %. Moving the bay forward is a layout change, not a print fix.
 - **Cable lengths** in section 8 are suggested from the CAD spans. The caliper

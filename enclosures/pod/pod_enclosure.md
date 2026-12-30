@@ -102,6 +102,10 @@ rejects the job. The `.step` files carry the same print orientation as the
       | C | ~124 → 154 | static bay cup: BMP581 press-fit, sensor→ports (z 17.8); **Pro Micro centered on the cup back, equal overhang fore and aft** | |
       | D | 163 → 196 | Battery Babysitter (z 12) | |
 
+   The first bottom-rail clamshell screw is at x=83, not x=62. At x=62 the
+   Ø7 boss reached z=9.80 and cut 1.30 mm into the MMC5983. The next bottom
+   screw is at x=94 so the two bosses still clear.
+
    Re-packed for print-4 against measured **envelopes** rather than outlines
    (I6′), which moved almost every board:
 
@@ -152,7 +156,8 @@ sealing frame, and at a 25.4 mm board it did neither.
 The **Pro Micro** has no OEM mounting holes, so location and clamping are
 separate jobs — three earlier parts failed by asking one to do both.
 
-It drops into a **pocket on the static bay's back face**. The cup itself is a
+It drops into a **pocket on the static bay's back face**, with 0.55 mm
+clearance per side around the full 33.51 × 17.70 mm board. The cup itself is a
 light press on the BMP581 (0.4 mm around the PCB), not stretched to the Pro
 Micro: that board is 33.51 mm long and the BMP is 25.31, and sizing the plenum
 to the longer board buried the Qwiic plugs inside the fore and aft walls. The
@@ -209,9 +214,11 @@ put there for mounting — instead of v2's 21.25 mm on the Ø8.93 shoulder:
 
 - Nose mouth sits on the Ø10.65 smooth barrel, with ≥1.5 mm of PETG at the lip
   (print-1: a 0.7 mm lip tore off the left half).
-- The nose bulkhead bore is Ø12.45 so the printed hole does not bind. That
-  bore also passes the Ø11.76 thread, so the Ø10.65 → Ø11.76 step is not a
-  positive stop. The aft boss locates the SUN; the split clamp holds it.
+- The nose bulkhead bore is Ø13.45 so the printed hole does not bind. The
+  mouth ahead of the bulkhead is Ø14.05. That bore also passes the Ø11.76
+  thread, so the Ø10.65 → Ø11.76 step is not a positive stop. The aft boss
+  locates the SUN; the split clamp holds it. The CAD mouth is circular; a
+  printed hole that measures oblong is a print artifact.
 - Integral split clamp on the thread, x 7.25 → 32.6.
 - Aft blind recess (Ø6.03 × 7.06) on a locating boss **4.56 mm** long, so ≥2.5 mm
   of the cup stays unused (print-1: a boss ~2 mm too long held the SUN off its
