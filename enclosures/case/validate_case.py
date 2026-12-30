@@ -70,10 +70,12 @@ def check_solids(r: CheckResult) -> None:
     else:
         r.ok("IMU posts 6.48 mm (insert-relief minimum)")
 
-    if case.OLED_BTN_RECESS_D < 1.5 or case.OLED_BTN_LAND < 1.6:
+    if (abs(case.OLED_BTN_RECESS_DIA - 10.0) > 1e-6
+            or abs(case.OLED_BTN_RECESS_D - 2.0) > 1e-6
+            or abs(case.OLED_BTN_LAND - 2.0) > 1e-6):
         r.fail("button recess / land out of range")
     else:
-        r.ok(f"button hex AF {case.OLED_BTN_HEX_AF:.1f}, recess "
+        r.ok(f"button circular recess Ø{case.OLED_BTN_RECESS_DIA:.1f} x "
              f"{case.OLED_BTN_RECESS_D:.1f}, land {case.OLED_BTN_LAND:.1f}")
 
     if case.BMP_X0 < case.oled_cx:

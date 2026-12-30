@@ -14,7 +14,7 @@
 #     2026-12-27 later: PI_POST_H dropped to the insert-relief minimum.
 #     The port sill follows the Pi; the aft bulkhead stays tall enough for
 #     the SMA washer and the top half-lap.
-#     2026-12-30: lid button is a recessed PBS110D (hex seat, no washer);
+#     2026-12-30: lid button is a recessed PBS110D (circular seat, no washer);
 #     ICM posts drop to the insert-relief minimum; cabin BMP581 moves from
 #     the bay floor onto posts on the hood back wall, beside the OLED.
 #
@@ -45,7 +45,6 @@
 #   - lid lip split into segments with corner breaks (cleared the screw posts)
 #   - lid exported upside-down (prints with no lip support)
 # =============================================================================
-import math
 import cadquery as cq
 
 # ----------------------------------------------------------------------------- PARAMETERS (mm)
@@ -192,16 +191,13 @@ OLED_BTN_OFF_X = 8.0                         # PCB +X edge → button centre
 # than the documented 5 mm of M7×0.75 thread once the nut is on, and the
 # washer does not fit. Recess from the inside so 2.0 mm of lid remains
 # (2.0 land + ~2 mm nut engagement < 5 mm thread). Washer is omitted.
-# Hex AF of the seating collar is not on the drawing (body Ø9.5, nut 9.8
-# AF). Recess AF 10.1 mm assumes a Ø9.5 collar plus 0.3 mm/side. Eric
-# should confirm collar AF, usable thread length, and nut thickness.
+# Eric measured the seating collar as a 9.24 mm circle. The recess is
+# Ø10.0 mm × 2.0 mm deep.
 OLED_BTN_THREAD_L = 5.0                      # PBS110D drawing, M7 thread length
-OLED_BTN_BODY_D   = 9.5                      # PBS110D drawing, body diameter
-OLED_BTN_NUT_AF   = 9.8                      # PBS110D drawing, hex nut AF
-OLED_BTN_HEX_AF   = 10.1                     # assumed recess AF; CONFIRM
-OLED_BTN_HEX_AC   = OLED_BTN_HEX_AF / math.cos(math.pi / 6.0)
+OLED_BTN_COLLAR_D = 9.24                     # measured collar diameter
+OLED_BTN_RECESS_DIA = 10.0                   # circular recess diameter
 OLED_BTN_LAND     = 2.0                      # lid left outside the recess
-OLED_BTN_RECESS_D = LID_T - OLED_BTN_LAND    # 2.0 mm hex pocket from inside
+OLED_BTN_RECESS_D = LID_T - OLED_BTN_LAND    # 2.0 mm circular pocket from inside
 OLED_FLANK_GAP = 18.0                        # PCB half-width → flanking exhaust centre
 # Ears are drilled for a #4 screw (3.30 mm). M2.5 matches the rest of the
 # case; Ø3.4 is clearance and the ear hole is the fit. Nut under the ear.
@@ -266,7 +262,8 @@ assert WALL + IMU_PED_H >= INS_DEPTH + SCREW_RELIEF_EXTRA + SCREW_RELIEF_FLOOR, 
 assert OLED_BTN_LAND >= 1.6, "button recess leaves too little lid"
 assert OLED_BTN_LAND + 2.0 <= OLED_BTN_THREAD_L, \
     "remaining lid plus a 2 mm nut exceeds the documented 5 mm thread"
-assert OLED_BTN_HEX_AF >= OLED_BTN_BODY_D, "hex recess is smaller than the button body"
+assert OLED_BTN_RECESS_DIA >= OLED_BTN_COLLAR_D, \
+    "circular recess is smaller than the measured button collar"
 assert PI_POST_H >= PI_UNDER_H, "Pi posts do not clear the underside components"
 assert PI_POST_H >= INS_DEPTH + 2.0, "Pi post too short for the heat-set insert"
 assert WALL + PI_POST_H >= INS_DEPTH + SCREW_RELIEF_EXTRA + SCREW_RELIEF_FLOOR, \
@@ -345,17 +342,17 @@ assert oled_cx + oled_pocket_x / 2.0 < OX - WALL - 2.0, "O2 OLED pocket hits rig
 assert oled_cy - oled_pocket_y / 2.0 > PIy0 + PI_W + 1.0, "O2 OLED pocket overlaps stack"
 assert oled_cy + oled_pocket_y / 2.0 < OY - WALL - 2.0, "O2 OLED pocket hits back wall"
 assert LID_T - OLED_POCKET_D >= 1.0, "O2 OLED pocket leaves <1 mm lid lip"
-assert oled_btn_x + OLED_BTN_HEX_AC / 2.0 < OX - WALL - 1.0, \
-    "O4 OLED button hex recess overruns right wall"
-assert oled_btn_x - OLED_BTN_HEX_AC / 2.0 > oled_cx + oled_pocket_x / 2.0 + 0.4, \
-    "O4 OLED button hex recess hits the OLED pocket"
+assert oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 < OX - WALL - 1.0, \
+    "O4 OLED button recess overruns right wall"
+assert oled_btn_x - OLED_BTN_RECESS_DIA / 2.0 > oled_cx + oled_pocket_x / 2.0 + 0.4, \
+    "O4 OLED button recess hits the OLED pocket"
 for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
            oled_cx + OLED_PCB_X / 2.0 + OLED_FLANK_GAP):
-    assert abs(sx - oled_btn_x) > OLED_BTN_HEX_AC / 2.0 + SLOT_W / 2.0 + 2.0, \
+    assert abs(sx - oled_btn_x) > OLED_BTN_RECESS_DIA / 2.0 + SLOT_W / 2.0 + 2.0, \
         "O6 OLED flanking vent overlaps the button"
 for _px, _py in lid_posts:
     _d = ((_px - oled_btn_x) ** 2 + (_py - oled_btn_y) ** 2) ** 0.5
-    assert _d > BOSS_D / 2.0 + OLED_BTN_HEX_AC / 2.0 + 2.0, \
+    assert _d > BOSS_D / 2.0 + OLED_BTN_RECESS_DIA / 2.0 + 2.0, \
         f"O4 OLED button fouls lid post at ({_px:.1f},{_py:.1f})"
     _d = ((_px - oled_cx) ** 2 + (_py - oled_cy) ** 2) ** 0.5
     assert _d > BOSS_D / 2.0 + max(oled_pocket_x, oled_pocket_y) / 2.0, \
@@ -702,16 +699,16 @@ def build_lid():
                                  cq.Vector(0, 0, -1))
         lid = lid.cut(cq.Workplane("XY").newObject([cone]))
 
-    # PBS110D, +X of the PCB. Through hole Ø7.2; hex seat from the inside
-    # so the body cannot turn while the nut is tightened from the outside.
+    # PBS110D, +X of the PCB. Through hole Ø7.2; circular seat from the
+    # inside so the measured 9.24 mm collar can sit in the lid.
     lid = lid.cut(cq.Workplane("XY").pushPoints([(oled_btn_x, oled_btn_y)])
                   .circle(OLED_BTN_D / 2.0)
                   .extrude(LID_T + 2).translate((0, 0, OZ - 0.5)))
-    hex_cut = (cq.Workplane("XY")
-               .polygon(6, OLED_BTN_HEX_AC)
-               .extrude(OLED_BTN_RECESS_D + 0.15)
-               .translate((oled_btn_x, oled_btn_y, OZ - 0.15)))
-    lid = lid.cut(hex_cut)
+    recess_cut = (cq.Workplane("XY")
+                  .circle(OLED_BTN_RECESS_DIA / 2.0)
+                  .extrude(OLED_BTN_RECESS_D + 0.15)
+                  .translate((oled_btn_x, oled_btn_y, OZ - 0.15)))
+    lid = lid.cut(recess_cut)
 
     # flanking exhaust slots left/right of the OLED (bay still vents)
     for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
@@ -777,7 +774,7 @@ def write_lid_qc_png(path):
     for bx, by in oled_bolts:
         fill_circle(bx, by, CSK_D / 2, bolt)
         fill_circle(bx, by, OLED_BOLT_D / 2, cut)
-    fill_circle(oled_btn_x, oled_btn_y, OLED_BTN_HEX_AF / 2, recess)
+    fill_circle(oled_btn_x, oled_btn_y, OLED_BTN_RECESS_DIA / 2, recess)
     fill_circle(oled_btn_x, oled_btn_y, OLED_BTN_D / 2, btn)
     for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
                oled_cx + OLED_PCB_X / 2.0 + OLED_FLANK_GAP):
@@ -869,15 +866,13 @@ def audit(base, hood):
     need(hs, (oled_cx, oled_cy - oled_pocket_y / 2.0 - 1.5, z_mid), True,
          "O3 cable slot is still open")
     need(hs, (oled_btn_x, oled_btn_y, z_mid), False, "O4 button hole is closed")
-    need(hs, (oled_btn_x + OLED_BTN_HEX_AF / 2.0 - 0.4, oled_btn_y, OZ + 0.5),
-         False, "O4 button hex recess is missing")
-    # CadQuery hex has a vertex on +X and a flat on +Y. A round pocket of
-    # radius HEX_AF/2 would leave plastic at the vertex and cut the flat.
-    need(hs, (oled_btn_x + OLED_BTN_HEX_AC / 2.0 - 0.35, oled_btn_y, OZ + 0.5),
-         False, "O4 button hex vertex is missing")
-    need(hs, (oled_btn_x, oled_btn_y + OLED_BTN_HEX_AF / 2.0 + 0.35, OZ + 0.5),
-         True, "O4 button recess is round, not hex")
-    need(hs, (oled_btn_x + OLED_BTN_HEX_AF / 2.0 - 0.4, oled_btn_y,
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 - 0.4, oled_btn_y, OZ + 0.5),
+         False, "O4 button circular recess is missing")
+    need(hs, (oled_btn_x, oled_btn_y + OLED_BTN_RECESS_DIA / 2.0 - 0.4, OZ + 0.5),
+         False, "O4 button circular recess is missing in Y")
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 + 0.4, oled_btn_y, OZ + 0.5),
+         True, "O4 button recess is larger than Ø10.0")
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 - 0.4, oled_btn_y,
               OZ + LID_T - 0.4), True, "O4 button recess broke through the lid")
     need(hs, (oled_btn_x + OLED_BTN_D / 2.0 + 0.6, oled_btn_y, OZ + LID_T - 0.4),
          True, "O4 button land beside the hole is missing")
@@ -1010,7 +1005,7 @@ if __name__ == "__main__":
           f"({USBC_CX:.1f},{USBC_CZ:.1f})")
     print(f"OLED window {oled_win_x:.2f}x{oled_win_y:.2f} @ ({oled_cx:.1f},{oled_cy:.1f}); "
           f"pocket {oled_pocket_x:.2f}x{oled_pocket_y:.2f} deep {OLED_POCKET_D:.2f}; "
-          f"button Ø{OLED_BTN_D:.1f} hex AF {OLED_BTN_HEX_AF:.1f} recess "
+          f"button Ø{OLED_BTN_D:.1f} recess Ø{OLED_BTN_RECESS_DIA:.1f} x "
           f"{OLED_BTN_RECESS_D:.1f} land {OLED_BTN_LAND:.1f} @ "
           f"({oled_btn_x:.1f},{oled_btn_y:.1f})")
     print(f"IMU posts Ø{BOSS_D:.1f} x {IMU_PED_H:.2f} (was 12.00)")
