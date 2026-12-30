@@ -255,11 +255,16 @@ SUN_RECESS_BOSS_DIA_CLR = 0.40
 # not help because the 3.5 mm BULKHEAD is what binds, and that is the bore the
 # SUN has to pass.
 #
-# This deletes the fore stop: at Ø12.45 the Ø11.76 threaded band passes
+# Print of the v3 pod from PR #14: the nose hole the SUN sticks out of was
+# still a little too small.  +0.50 mm radial opens every smooth-barrel bore
+# by 1.00 mm on diameter (mouth Ø13.05 -> Ø14.05, bulkhead Ø12.45 -> Ø13.45)
+# and grows the OML mouth with it, so NOSE_LIP_WALL stays 1.60 mm.
+#
+# This deletes the fore stop: at Ø13.45 the Ø11.76 threaded band passes
 # straight through.  Deliberate -- the aerodynamic load is rearward, the clamp
 # holds the SUN forward (60% of the threaded band), and the aft bulkhead's boss
 # locates it.  The 0.155 mm step this replaces was never doing the work.
-CRADLE_CLEAR_SMOOTH = 0.90
+CRADLE_CLEAR_SMOOTH = 1.40
 CRADLE_CLEAR_BARREL = 0.22
 CLAMP_CLEAR = 0.28
 # v3: SUN protrudes 45 mm and is stopped by the Ø10.65 -> Ø11.76 step.
@@ -520,7 +525,12 @@ BMP_GLAND_Y = BMP_Y + BMP_STANDOFF_DROP
 # overhangs the same amount fore and aft. Parking the fore edge on the cup
 # face left the aft cover bosses hanging off the back of the bay (I15).
 PM_POCKET_W = 1.5         # end-wall thickness
-PM_POCKET_CLR = 0.25      # per side, board edge to wall
+# 0.25 mm per side fitted in CAD (the PCB cleared the cup) and printed tight:
+# the v3 print needed the top of the bay carved before the Pro Micro would
+# drop in.  PETG holes and pockets come out undersize; 0.55 mm per side is
+# the slip a 0.4 mm nozzle actually leaves, and it is the only static-bay
+# change in this revision.
+PM_POCKET_CLR = 0.55
 PM_EAR_DZ = 4.0           # cover bosses, outside the long edges
 PM_X0 = 0.5 * (CUP_X0 + CUP_X1) - PM_L / 2
 PM_Z0 = 0.5 * (CUP_Z0 + CUP_Z1) - PM_W / 2
@@ -1462,6 +1472,22 @@ def flange_screw_stations() -> list[tuple[float, float]]:
         _, _, sz0, sz1, _, _, _, _ = section_params(x)
         out.append((x, sz1 - SHELL_SCREW_INSET))
         out.append((x, sz0 + SHELL_SCREW_INSET))
+    # The first bottom-rail screw landed at x=62, under the MMC5983.  The
+    # Ø7 boss reaches z=9.80 and the board starts at z=8.50, so 1.30 mm of
+    # the post sat inside the PCB.  Flattening the boss to clear the board
+    # would leave <0.3 mm of wall beside the insert, so the screw moves
+    # instead.  x=83.0 puts the boss aft of the MAG Qwiic envelope (ends
+    # x=78.13).  The next bottom screw moves from 88.5 to 94.0 so the two
+    # Ø7 bosses still clear each other.  Inserts stay in the shell flange.
+    relocated = []
+    for x, z in out:
+        if abs(x - 62.0) < 0.05 and z < 20.0:
+            relocated.append((83.0, z))
+        elif abs(x - 88.5) < 0.05 and z < 20.0:
+            relocated.append((94.0, z))
+        else:
+            relocated.append((x, z))
+    out = relocated
     # Two more through the SUN clamp itself.  The flange proper starts at
     # x=FLANGE_X0, which left nothing holding the halves together over the
     # thread band, and print-2 showed the nose spreading at the press fit.
