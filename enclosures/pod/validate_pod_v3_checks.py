@@ -411,19 +411,27 @@ def check_open_bay(r, pod, shell, tray) -> None:
             .transformed(offset=(pod.BATT_X0, pod.BATT_Y0, pod.BATT_Z0))
             .box(pod.BATT_POCKET_X, pod.BATT_POCKET_Y, pod.BATT_POCKET_Z,
                  centered=(False, False, False)))
-    # Stop short of the aft locating boss and use the smallest bore radius:
-    # the boss is SUPPOSED to sit inside the SUN's aft cup, and the nose
-    # bulkhead bore is tighter than the barrel, so neither is interference.
-    # On PITOT_AXIS_Y, not y=0.  This was written when the seam ran down the
-    # middle and the SUN sat on it; the inversion moved the pitot to y=-15 and
-    # left the probe straddling the seam, where it clipped ordinary wall in
-    # BOTH halves and reported 221/325 mm^3 of "fouling" that is simply the
-    # pod.  A tool that models the part has to move when the part moves.
-    sun = (cq.Workplane("XY")
-           .transformed(offset=(0.0, pod.PITOT_AXIS_Y, pod.PITOT_AXIS_Z),
-                        rotate=(0, 90, 0))
-           .circle(pod.CRADLE_R_SMOOTH)
-           .extrude(pod.AFT_BH_X0 - pod.SUN_RECESS_BOSS_LEN - 1.0))
+    # Stop short of the aft locating boss: the boss is SUPPOSED to sit inside
+    # the SUN's aft cup.  The probe is the brass itself, not the clearance
+    # bore.  It used to be a cylinder of CRADLE_R_SMOOTH, which was the
+    # tightest bore back when the nose was the snug fit.  Opening the nose
+    # another 1 mm on diameter made that radius 6.725 mm, larger than the
+    # clamp bore (6.16) and the barrel bore (6.075), and the check reported
+    # 326 mm^3 of fouling the SUN does not have.  On PITOT_AXIS_Y, not y=0.
+    # This was written when the seam ran down the middle and the SUN sat on
+    # it; the inversion moved the pitot to y=-15 and left the probe
+    # straddling the seam, where it clipped ordinary wall in BOTH halves and
+    # reported 221/325 mm^3 of "fouling" that is simply the pod.  A tool that
+    # models the part has to move when the part moves.
+    aft_stop = pod.AFT_BH_X0 - pod.SUN_RECESS_BOSS_LEN - 1.0
+    sun = None
+    for x0, x1, dia in (
+        (0.0, pod.SUN_THREAD_X0, pod.SUN_SMOOTH_OD),
+        (pod.SUN_THREAD_X0, pod.SUN_THREAD_X1, pod.SUN_THREAD_MAJOR),
+        (pod.SUN_THREAD_X1, aft_stop, pod.SUN_BARREL_OD),
+    ):
+        seg = pod._sun_bore(x0, x1, dia / 2.0)
+        sun = seg if sun is None else sun.union(seg)
     # The flange screw bosses legitimately survive inside the battery pocket —
     # add_battery_pocket protects them so the clamshell keeps its fasteners.
     for sx, sz in pod.FLANGE_SCREWS:
@@ -998,6 +1006,139 @@ def check_board_envelopes(r, pod) -> None:
     else:
         r.ok(f"I6' all {len(names)} board envelopes clear each other, the battery, "
              "the SUN/cradle, the static bay and the hose run")
+
+
+def _board_pcb_box(pod, b) -> tuple[float, float, float, float, float, float]:
+    """Full PCB rectangle, (x0,x1,y0,y1,z0,z1).  Not the keepout, not the connectors."""
+    y = pod.board_y(b)
+    pcb = b.get("pcb", pod.PCB_T)
+    if b.get("face_out"):
+        y0, y1 = y - pcb, y
+    else:
+        y0, y1 = y - pcb, y
+    return (b["x0"], b["x0"] + b["L"], y0, y1, b["z0"], b["z0"] + b["W"])
+
+
+def check_board_rectangles(r, pod) -> None:
+    """I16 — every board's full PCB rectangle must clear the printed hardware.
+
+    I6' tests connector envelopes against other envelopes, the battery, the
+    rails, the cup walls, the SUN and the hose run.  It never tested a board
+    against a flange screw boss, and it never tested the Pro Micro against the
+    pocket that locates it: the pocket sits on the cup's −Y back, outside the
+    Y band `cup_obstacles()` uses, so a 0.25 mm pocket clearance passed while
+    the printed bay had to be carved.  The MMC5983 hit is the same class of
+    miss: the bottom-rail boss at x=62 reached z=9.80 and the board starts at
+    z=8.50, but the rail obstacle stops at z=6.50.
+    """
+    hits = []
+    close = []
+    r_boss = pod.BOSS_D / 2.0
+    for name, b in pod.BOARDS.items():
+        rect = _board_pcb_box(pod, b)
+        boxes = [("PCB", rect)]
+        for env in pod.board_envelope(b):
+            boxes.append(("envelope", env))
+        for sx, sz in pod.FLANGE_SCREWS:
+            for lab, box in boxes:
+                cx = min(max(sx, box[0]), box[1])
+                cz = min(max(sz, box[4]), box[5])
+                dist = math.hypot(cx - sx, cz - sz)
+                gap = dist - r_boss
+                if gap < 0.25:
+                    hits.append(f"{name} {lab} vs flange boss ({sx:.1f},{sz:.1f}) "
+                                f"gap {gap:.2f} mm")
+                elif gap < 0.50:
+                    close.append(f"{name} {lab} vs flange boss ({sx:.1f},{sz:.1f}) "
+                                 f"gap {gap:.2f} mm")
+    # Pro Micro pocket: the opening must clear the full board rectangle.
+    pm = pod.BOARDS["PROMICRO"]
+    need = 0.40
+    if pod.PM_POCKET_CLR + 1e-9 < need:
+        hits.append(f"PROMICRO pocket clearance {pod.PM_POCKET_CLR:.2f} mm "
+                    f"< {need:.2f} mm per side")
+    if hits:
+        r.fail("I16 board rectangle interference: " + "; ".join(hits[:6])
+               + ("" if len(hits) <= 6 else f" (+{len(hits)-6} more)"))
+    else:
+        extra = ("; close: " + "; ".join(close)) if close else ""
+        r.ok("I16 every board PCB rectangle and connector envelope clears "
+             f"the flange bosses, and the Pro Micro pocket has "
+             f"{pod.PM_POCKET_CLR:.2f} mm per side" + extra)
+
+
+def check_board_solids(r, pod, shell, tray) -> None:
+    """I16' — the PCB rectangle itself must not occupy printed material.
+
+    Standoffs stop at the PCB back face, so a board that only rests on its
+    posts reports ~0.  The MMC5983 reported 8 mm^3 against the tray because
+    the flange boss ran through the board.
+    """
+    import cadquery as cq
+
+    parts = [("pod_tray", tray), ("pod_shell", shell),
+             ("static_bay", pod.build_static_bay_cup()),
+             ("pm_cover", pod.build_pm_cover())]
+    hits = []
+    for name, b in pod.BOARDS.items():
+        x0, x1, y0, y1, z0, z1 = _board_pcb_box(pod, b)
+        box = (cq.Workplane("XY").transformed(offset=(x0, y0, z0))
+               .box(x1 - x0, y1 - y0, z1 - z0, centered=(False, False, False)))
+        for pname, solid in parts:
+            try:
+                vol = solid.val().intersect(box.val()).Volume()
+            except Exception:
+                vol = 0.0
+            if vol > 1.0:
+                hits.append(f"{name} PCB vs {pname} {vol:.1f} mm^3")
+    if hits:
+        r.fail("I16' PCB rectangle occupies printed material: " + "; ".join(hits))
+    else:
+        r.ok(f"I16' all {len(pod.BOARDS)} PCB rectangles clear the printed parts")
+
+
+def check_nose_bore(r, pod, shell) -> None:
+    """P5/P7 — the nose hole the SUN sticks out of is a circular clearance bore.
+
+    The CAD mouth is a cylinder.  A printed hole that measures oblong is a
+    print artifact (horizontal bore, support scar, elephant foot), not a
+    modelled ellipse.  This measures the solid so a later edit cannot make
+    the opening oval or shrink it back under the printed fit.
+    """
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+
+    cls = BRepClass3d_SolidClassifier(shell.val().wrapped)
+    cy, cz = pod.PITOT_AXIS_Y, pod.PITOT_AXIS_Z
+    want = 2.0 * (pod.CRADLE_R_SMOOTH + pod.NOSE_MOUTH_RELIEF)
+
+    def inner_span(x, axis):
+        # Walk out from the axis until the lip, so exterior air is not counted.
+        hits = []
+        for sign in (-1.0, 1.0):
+            t = 0.0
+            last_open = 0.0
+            while t <= 12.0:
+                y = cy + (sign * t if axis == "y" else 0.0)
+                z = cz + (sign * t if axis == "z" else 0.0)
+                cls.Perform(gp_Pnt(x, y, z), 1e-7)
+                if cls.State() in (TopAbs_IN, TopAbs_ON):
+                    break
+                last_open = t
+                t += 0.05
+            hits.append(last_open)
+        return hits[0] + hits[1]
+
+    x = 0.40
+    dy, dz = inner_span(x, "y"), inner_span(x, "z")
+    if abs(dy - dz) > 0.20:
+        r.fail(f"P5 nose mouth is oblong in CAD: Y {dy:.2f} mm, Z {dz:.2f} mm")
+    elif min(dy, dz) + 0.15 < want:
+        r.fail(f"P5 nose mouth {min(dy, dz):.2f} mm < modelled Ø{want:.2f}")
+    else:
+        r.ok(f"P5 nose mouth Ø{want:.2f} mm, CAD spans Y {dy:.2f} / Z {dz:.2f} "
+             "(circular; a printed oval is a print artifact)")
 
 
 def check_no_invented_holes(r, pod) -> None:

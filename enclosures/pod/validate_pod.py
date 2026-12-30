@@ -242,6 +242,7 @@ def check_geometry(r: CheckResult) -> None:
     check_interior(r, pod)
     g.check_no_invented_holes(r, pod)
     g.check_board_envelopes(r, pod)
+    g.check_board_rectangles(r, pod)
     g.check_parts_against_each_other(r, pod)
     g.check_print_pose(r, pod)
     g.check_holddown_footprints(r, pod)
@@ -259,6 +260,8 @@ def check_geometry(r: CheckResult) -> None:
     g.check_open_bay(r, pod, shell, tray)
     g.check_insert_access(r, pod, tray)
     g.check_part_interference(r, pod, shell, tray)
+    g.check_board_solids(r, pod, shell, tray)
+    g.check_nose_bore(r, pod, shell)
     g.check_clamp_extraction(r, pod, shell)
     g.check_fastener_holes(r, pod, shell, tray)
 
