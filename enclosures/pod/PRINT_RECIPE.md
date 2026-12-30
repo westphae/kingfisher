@@ -125,7 +125,10 @@ skin looks fuzzy or stringy.
 
 1. Remove supports carefully from the outer skin (cosmetic + aero face).
 2. Deburr mating flange, SUN cradle bore / barb bay, panel USB/rocker/LED holes,
-   static holes, screw paths.
+   static holes, screw paths. Dry-fit the SUN through the nose mouth. The CAD
+   bore is circular, Ø14.05 at the mouth and Ø13.45 through the bulkhead. If
+   the printed hole is tight or oblong, chase it round and even. Do not scale
+   the STL.
 3. Install **M2.5 heat-set inserts** in the **shell** flange, the four
    **sun_clamp** saddle lands, **every wall-board standoff**, the four
    static-bay **land** inserts, the two **BMP** cup-floor posts, the four
@@ -137,8 +140,10 @@ skin looks fuzzy or stringy.
    pilot/depth/screw-relief scheme as the hub case.
    **Static bay on the bench first:** heat-set the BMP581 inserts into the cup
    floor through the open mouth, screw the board in with the **sensor toward
-   the static ports**, seal the Qwiic tails through the fore/aft glands, then
-   bolt the finished `static_bay.stl` to the tray land on a foam/RTV gasket
+   the static ports**, mate both Qwiic cables outside the cup, lower the
+   board so the plugs slide down the mouth slots, pack each slot with foam,
+   RTV the outside, then bolt the finished `static_bay.stl` to the tray land
+   on a foam/RTV gasket
    (four M2.5 into the land inserts). Do **not** mount the BMP on the open
    tray wall and lower the cup over live plugs — that shears gland edges into
    the connectors. Then lay the Pro Micro **bare back down on the four pads on

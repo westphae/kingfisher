@@ -75,7 +75,7 @@ self-tap PETG.
 
 | Joint | Qty | Screw | Insert lives in |
 |-------|-----|--------|-----------------|
-| Clamshell, midbody (x ≈ 62…168) | 10 | **M2.5×18** | shell flange |
+| Clamshell, midbody (x ≈ 62…168) | 10 | **M2.5×18** | shell flange. The MMC5983 sits at z=12.40, 2.60 mm above the Ø7 boss at x=62 |
 | Clamshell, x ≈ 194.5 | 2 | **M2.5×16** | shell flange |
 | Clamshell, x ≈ 221 (boattail) | 2 | **M2.5×14** | shell flange |
 | Clamshell / SUN nose, x = 27, z = 35 | 1 | **M2.5×10** | shell flange |
@@ -100,7 +100,8 @@ Insert count: 15 flange + 4 saddle + 11 board + 2 BMP + 4 cup land + 4 cover +
 | Item | Use |
 |------|-----|
 | 1.5–1.6 mm silicone O-cord, or a thin RTV film | Tray gasket groove (S2) |
-| RTV silicone | USB flange, Qwiic glands, cup-to-land gasket backup |
+| RTV silicone | USB flange, Qwiic gland slots, cup-to-land gasket backup |
+| Closed-cell foam strip | Pack each gland slot above the cable, up to the cup mouth |
 | Closed-cell foam tape, ~1 mm | Cup-to-land gasket |
 | Heat-shrink, 2–3 mm | LED resistors, solder joints |
 | Zip tie or small clamp | TE barb cap if you use a hose stub |
@@ -138,9 +139,10 @@ Print one body half at a time.
 1. Peel supports off the outer skin. Dress the brim line at the parting edge.
 2. Chase every hole: flange clearance, insert pilots, static array, USB/LED
    holes, rocker cutout, SUN bores, drain, and both Qwiic glands.
-3. Dry-fit one Qwiic plug through each gland of the empty cup. A flanged
-   JST-SH plug is 7.0 mm wide. The gland is 8.2 mm wide. If the plug will not
-   pass, open that gland evenly. Do not force the plug.
+3. Dry-fit one Qwiic plug in each gland slot of the empty cup. A flanged
+   JST-SH plug is 7.0 mm wide. The slot is 8.4 mm wide and open to the cup
+   mouth. The plug must slide from the mouth down to the seated cable height.
+   If it binds, open that slot evenly. Do not force the plug.
 4. Check the tray mating face with a straightedge. It is the top surface of
    the print and must be flat for the gasket.
 5. Dry-fit the rocker in the 19.8 × 13.0 mm cutout **before** you solder
@@ -295,22 +297,26 @@ Do this entirely off the pod. The cup inserts, including the four cover
 inserts on the back, are already in from section 3.
 
 The BMP sits 0.40 mm from each end wall. A Qwiic plug is about 5 mm long, so
-it cannot be pushed onto a connector after the board is seated. The glands are
-closed holes, not slots open to the mouth.
+it cannot be pushed onto a connector after the board is seated. Each gland is
+a slot, 8.4 mm wide, open from the cable height through the cup mouth.
 
 ![Gland insertion sequence](diagrams/gland_sequence.svg)
 
-1. Feed one Qwiic plug in from **outside** through the fore gland, and the
-   other in from outside through the aft gland. The plugs end up inside the
-   empty cup. The cables hang outside.
-2. Hold the BMP581 above the posts, **sensor toward the open mouth**. Mate the
-   fore plug to the fore connector and the aft plug to the aft connector.
-3. Lower the board onto the posts. Each mated plug slides back into its gland.
-   The two holes are on the **bottom** edge. The two plain nubs support the
-   top corners.
-4. Screw the BMP down with two M2.5×6.
-5. Seal each gland around its cable with RTV, from outside. Let it skin. Do
-   not fill the plug.
+1. Hold the BMP581 **outside** the cup, sensor toward the side that will face
+   the open mouth. Mate the fore plug and the aft plug. Do not seat the board
+   first.
+2. Lower the board straight onto the posts, sensor toward the open mouth.
+   Each mated plug slides down its slot. The two screw holes are on the
+   **bottom** edge. The two plain nubs support the top corners.
+3. Screw the BMP down with two M2.5×6.
+4. Pack each slot, from the cable up to the mouth, with a strip of closed-cell
+   foam. The foam closes the gap the slot leaves in the cup rim.
+5. RTV the outside of each slot around its cable. Let it skin. Do not fill
+   the plug, and do not bridge the cup flange with a thick RTV bead.
+
+The foam compresses against the tray land when the cup is bolted down, so the
+cup-to-tray gasket still closes. The slots are the cable exits, not a second
+gasket.
 
 The fore cable will go to the Boost. The aft cable will go to the Pro Micro.
 Leave the Pro Micro and `pm_cover` off until the cup is bolted to the tray
@@ -330,7 +336,7 @@ tray is cavity-up). The Boost already has its MS4525 leads soldered
 
 | Order | Board | Screws | Notes |
 |-------|--------|--------|--------|
-| 1 | MMC5983MA | 1× M2.5×8 in the single hole | Slide it between the keeper rails. Qwiic aft. Do not leave it free to spin — heading depends on it |
+| 1 | MMC5983MA | 1× M2.5×8 in the single hole | Slide it between the keeper rails. Qwiic aft. The board sits at z=12.40, clear of the bottom flange boss at x=62. Do not leave it free to spin — heading depends on it |
 | 2 | MS4525DO | 2× M2.5×8 | Barbs forward. This board sits high, above the SUN barrel |
 | 3 | Qwiic Boost | 4× M2.5×8 | Qwiic fore and aft. The four MS4525 leads leave the component face |
 | 4 | Battery Babysitter | 4× M2.5×8 | I²C/VOUT edge forward, USB aft, battery JST on the top edge, slide switch on the bottom edge |
@@ -349,7 +355,9 @@ Leave the Babysitter **slide switch OFF**.
 The castellated leads are already soldered (section 4.1).
 
 1. Drop the Pro Micro into the pocket on the back of the cup, USB-C aft, bare
-   back on the four pads, component face toward the bowl.
+   back on the four pads, component face toward the bowl. The pocket clears
+   the full 33.51 × 17.70 mm board by 0.55 mm per side. If it still will not
+   drop in, open the pocket evenly. Do not carve only the top lip.
 2. Plug the aft BMP Qwiic cable into the Pro Micro Qwiic. The cable comes out
    of the aft gland and around the cup.
 3. Fit `pm_cover.stl`. Four M2.5×6 into the cup-back inserts.
@@ -594,7 +602,7 @@ Do these with the halves still open.
 12. **Drain** — look through the bottom hole; the channel must be open, and a
     straight pin must hit the roof, not the cavity.
 13. **Static holes** — blow gently at the side array; the cup should hold
-    pressure for a moment if the glands and gasket are sealed. Do not blow
+    pressure for a moment if the gland slots, foam, and gasket are sealed. Do not blow
     hard into the BMP.
 
 ---
@@ -629,11 +637,13 @@ for water in the bowl and in the cup.
 
 These are real, and they are **not** changed in this revision:
 
-- **Nose stop.** The nose bore was opened to 0.90 mm radial after printed
-  holes bound on the brass. That bore also passes the threaded band, so the
-  SUN is located by the aft boss and held by the clamp. If you want the
-  Ø10.65→Ø11.76 shoulder to stop the SUN again, the nose bore has to shrink,
-  and print-1 already showed a tight nose bore jams.
+- **Nose stop.** The nose bore is 1.40 mm radial (mouth Ø14.05, bulkhead
+  Ø13.45) after the printed v3 hole was still tight. That bore also passes
+  the threaded band, so the SUN is located by the aft boss and held by the
+  clamp. If you want the Ø10.65→Ø11.76 shoulder to stop the SUN again, the
+  nose bore has to shrink, and print-1 already showed a tight nose bore jams.
+  The CAD mouth is circular. If the printed hole is oblong, chase it round;
+  do not scale the STL.
 - **Static port station.** The array sits at 59 % of body length. The written
   band is 40–60 %. Moving the bay forward is a layout change, not a print fix.
 - **Cable lengths** in section 8 are suggested from the CAD spans. The caliper

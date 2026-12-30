@@ -255,11 +255,16 @@ SUN_RECESS_BOSS_DIA_CLR = 0.40
 # not help because the 3.5 mm BULKHEAD is what binds, and that is the bore the
 # SUN has to pass.
 #
-# This deletes the fore stop: at Ø12.45 the Ø11.76 threaded band passes
+# Print of the v3 pod from PR #14: the nose hole the SUN sticks out of was
+# still a little too small.  +0.50 mm radial opens every smooth-barrel bore
+# by 1.00 mm on diameter (mouth Ø13.05 -> Ø14.05, bulkhead Ø12.45 -> Ø13.45)
+# and grows the OML mouth with it, so NOSE_LIP_WALL stays 1.60 mm.
+#
+# This deletes the fore stop: at Ø13.45 the Ø11.76 threaded band passes
 # straight through.  Deliberate -- the aerodynamic load is rearward, the clamp
 # holds the SUN forward (60% of the threaded band), and the aft bulkhead's boss
 # locates it.  The 0.155 mm step this replaces was never doing the work.
-CRADLE_CLEAR_SMOOTH = 0.90
+CRADLE_CLEAR_SMOOTH = 1.40
 CRADLE_CLEAR_BARREL = 0.22
 CLAMP_CLEAR = 0.28
 # v3: SUN protrudes 45 mm and is stopped by the Ø10.65 -> Ø11.76 step.
@@ -328,9 +333,12 @@ Y_PCB = Y_LAND - STANDOFF_H
 # toward the static ports); the tray keeps only the flange inserts and the
 # hole array.  Heat-set the cup-floor pilots through the open mouth before the
 # bay bolts onto the land.  CUP_CLR is 0.40 mm, so a plug cannot be mated
-# from inside after the board is seated: feed each plug in from outside
-# through its gland, mate it while the BMP is held above the posts, then
-# lower the board.  The gland is 8.2 mm wide so a 7.0 mm JST-SH plug passes.
+# from inside after the board is seated.  The glands are slots open to the
+# cup mouth: mate both Qwiic cables outside the cup, then lower the board
+# straight onto its posts.  The mated plugs slide down the slots.  A slot is
+# 8.4 mm wide for a 7.0 mm flanged plug, and it runs from the gland floor
+# through the mouth.  Foam packed into the slot above the cable, then RTV
+# on the outside, closes the gap the slot leaves in the cup-to-tray seal.
 # 3.5, not 2.0.  The BMP posts are 3.0 mm (dropped 1 mm so the Qwiic plugs
 # meet the glands) and the insert pilot is 4.48 mm, so a 2.0 mm floor left
 # 0.52 mm of PETG behind each insert — the sealed plenum's only wall there.
@@ -459,7 +467,12 @@ MS_X0, MS_Z0 = COL_A_X0, 32.0
 # MMC5983 moved aft from 44 to shorten the boost->mag Qwiic to ~12 mm.  Capped
 # so its aft cable envelope still stops short of the SUN's aft bulkhead at
 # x=79.03 -- it may not straddle a full-height plate.
-MAG_X0, MAG_Z0 = 55.0, LOW_ROW_Z0
+# Raised off the bottom flange boss.  The boss at x=62, z=6.30 is Ø7, so it
+# reaches z=9.80.  At z=8.50 the MMC5983 sat 1.30 mm inside that post.  Eric
+# wants the original screw stations, and there is room above the board, so
+# the mount moves up.  z=12.40 puts the PCB 2.60 mm above the boss and the
+# lower keeper 0.45 mm above it.  The MS4525 starts at z=32.
+MAG_X0, MAG_Z0 = 55.0, 12.40
 
 # Column B starts aft of the SUN's aft bulkhead (a full-height plate at
 # x 79.0..82.5 that nothing may straddle).  The Boost's fore Qwiic needs 4 mm
@@ -512,6 +525,12 @@ BMP_STANDOFF_DROP = 1.0
 BMP_STANDOFF = STANDOFF_H - BMP_STANDOFF_DROP
 BMP_Y = CUP_Y0 + CUP_WALL + BMP_STANDOFF + BMP581_PCB
 BMP_GLAND_Y = BMP_Y + BMP_STANDOFF_DROP
+# Slot, not a closed hole.  8.4 mm clears a 7.0 mm flanged Qwiic plug after
+# PETG shrink.  The slot runs from 1 mm below the gland plane through the
+# cup mouth so a mated plug can ride down with the board.
+GLAND_SLOT_W = 8.4
+GLAND_SLOT_Y0 = BMP_GLAND_Y - 1.0
+GLAND_SLOT_Y1 = Y_LAND + 0.8
 
 # The ESP32 rides on the cup's outboard-facing back, not on the plate: that is
 # what lets it sit beside the babysitter in the chain without spending 33 mm of
@@ -520,7 +539,12 @@ BMP_GLAND_Y = BMP_Y + BMP_STANDOFF_DROP
 # overhangs the same amount fore and aft. Parking the fore edge on the cup
 # face left the aft cover bosses hanging off the back of the bay (I15).
 PM_POCKET_W = 1.5         # end-wall thickness
-PM_POCKET_CLR = 0.25      # per side, board edge to wall
+# 0.25 mm per side fitted in CAD (the PCB cleared the cup) and printed tight:
+# the v3 print needed the top of the bay carved before the Pro Micro would
+# drop in.  PETG holes and pockets come out undersize; 0.55 mm per side is
+# the slip a 0.4 mm nozzle actually leaves, and it is the only static-bay
+# change in this revision.
+PM_POCKET_CLR = 0.55
 PM_EAR_DZ = 4.0           # cover bosses, outside the long edges
 PM_X0 = 0.5 * (CUP_X0 + CUP_X1) - PM_L / 2
 PM_Z0 = 0.5 * (CUP_Z0 + CUP_Z1) - PM_W / 2
@@ -2315,8 +2339,9 @@ def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
 
     Bench-build order: heat-set BMP inserts in the cup floor through the open
     mouth, screw the board in with the sensor toward +Y (the static ports),
-    seal the Qwiic tails through the fore/aft glands, then bolt the finished
-    bay to the tray land on foam/RTV.  Pro Micro pocket / cover stay on the
+    mate both Qwiic cables outside the cup, lower the board so the plugs
+    slide down the mouth slots, pack each slot with foam, RTV the outside,
+    then bolt the finished bay to the tray land on foam/RTV.  Pro Micro pocket / cover stay on the
     cup's −Y back.  Print CLOSED FACE DOWN — flange tabs are then a short
     overhang at the top rather than a 29 mm bridge over the roof.
     """
@@ -2378,13 +2403,13 @@ def build_static_bay_cup(bosses: bool = True) -> cq.Workplane:
     # only arrangement the board's connectors allow without a jumper.
     for c in bmp["conns"]:
         cz = bmp["z0"] + c["at"]
-        # 7.46 mm (connector + 1.5) is narrower than a printed hole needs for
-        # a 7.0 mm SHR-04V-S-B plug.  8.2 mm lets that plug pass from outside.
-        gw = max(c["w"] + 1.5, 8.2)
+        # 7.46 mm (connector + 1.5) is narrower than a printed slot needs for
+        # a 7.0 mm SHR-04V-S-B plug.  GLAND_SLOT_W lets that plug slide.
+        gw = max(c["w"] + 1.5, GLAND_SLOT_W)
         # Frozen at the original board plane (BMP_GLAND_Y). The board sits
-        # BMP_STANDOFF_DROP deeper than this; the holes do not follow it.
-        gy0 = BMP_GLAND_Y - 1.0
-        gy1 = BMP_GLAND_Y + bmp["comp"] + 0.5
+        # BMP_STANDOFF_DROP deeper than this; the slots do not follow it.
+        gy0 = GLAND_SLOT_Y0
+        gy1 = GLAND_SLOT_Y1
         # Spanned from the actual wall bounds, not a hard-coded CUP_WALL+2.0.
         # That depth was sized when the walls were 2.0 thick; growing the cup
         # by CUP_END to carry the pocket made them 3.5 and the cut stopped
