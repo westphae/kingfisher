@@ -97,14 +97,14 @@ rejects the job. The `.step` files carry the same print orientation as the
 
    | Column | x | Lower row | Upper row |
    |---|---|---|---|
-      | A | 44 → 74 | MMC5983 (z 8.5) | MS4525 (z 32) |
+      | A | 44 → 74 | MMC5983 (z 12.40) | MS4525 (z 32) |
       | B | 90 → 116 | — | Qwiic Boost (z 20) |
       | C | ~124 → 154 | static bay cup: BMP581 press-fit, sensor→ports (z 17.8); **Pro Micro centered on the cup back, equal overhang fore and aft** | |
       | D | 163 → 196 | Battery Babysitter (z 12) | |
 
-   The first bottom-rail clamshell screw is at x=83, not x=62. At x=62 the
-   Ø7 boss reached z=9.80 and cut 1.30 mm into the MMC5983. The next bottom
-   screw is at x=94 so the two bosses still clear.
+   The bottom-rail screws stay at x=62.0 and x=88.5. The MMC5983 is raised
+   to z=12.40 so the PCB clears the Ø7 boss at x=62 by 2.60 mm. That boss
+   reaches z=9.80.
 
    Re-packed for print-4 against measured **envelopes** rather than outlines
    (I6′), which moved almost every board:
@@ -147,8 +147,9 @@ The **static bay is a separate cup** (`static_bay.stl`), not walls moulded into
 the right half. The half provides a flat sealing land, four M2.5 land inserts on
 ±Z tabs clear of the board, and the static port array. The BMP581 mounts
 **inside the cup on the bench** (inserts in the cup floor, sensor toward the
-static ports); Qwiic glands are sealed there, then the finished bay bolts to
-the land on foam/RTV. Mounting the BMP on the open tray wall and lowering the
+static ports); both Qwiic cables are mated outside the cup, the board is
+lowered so the plugs slide down the mouth slots, the slots are packed with
+foam and RTV, then the finished bay bolts to the land on foam/RTV. Mounting the BMP on the open tray wall and lowering the
 cup over live plugs is how a gland edge shears a connector. Integral walls plus
 a service window also fail — the window has to pass a heat-set iron yet leave a
 sealing frame, and at a 25.4 mm board it did neither.
@@ -183,12 +184,15 @@ depth. At the boss-derived height its inner face sat 1.5 mm *inside* the USB-C
 shell, so the aft brace's post was buried in the ring's own thickness and the
 ring itself bore on the connector, holding the cover 1.6 mm off its bosses.
 
-The **static bay cup** now has **two glands, in its fore and aft walls**, facing
-the BMP581's two Qwiic connectors. The single gland it had before was in the
-cup's *top* wall, where the board has no connector — nothing could ever have
-used it. Two glands is twice the leak path of one and is worth revisiting if the
-static readings look suspect, but it is the only arrangement the board allows
-without a jumper.
+The **static bay cup** has **two gland slots, in its fore and aft walls**,
+facing the BMP581's two Qwiic connectors. Each slot is 8.4 mm wide and runs
+from the cable height through the cup mouth, so both cables can be mated
+outside the cup and the board lowered straight onto its posts. A closed hole
+left a lip under the mouth, and that lip is what bent a BMP581 pin. After
+the board is seated, each slot is packed with closed-cell foam and sealed
+with RTV on the outside. The foam compresses against the tray land, so the
+cup-to-tray gasket still closes. Two slots are twice the leak path of one
+closed hole and are worth checking if the static readings look suspect.
 
 ## Pitot mount (ESA SUN-B)
 
