@@ -33,6 +33,7 @@ uv run --project analysis python scripts/analyze_flights.py wx-auto --db FLIGHT.
 
 # Enclosure regen (cwd = script dir so STEP/STL land beside the script)
 cd enclosures/case && uv run --project .. python pi5_aviation_case.py
+cd enclosures/case && uv run --project .. python validate_case.py
 cd enclosures/pod  && uv run --project .. python wing_pod_v3.py
 ```
 
