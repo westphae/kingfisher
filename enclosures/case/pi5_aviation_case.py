@@ -14,6 +14,9 @@
 #     2026-12-27 later: PI_POST_H dropped to the insert-relief minimum.
 #     The port sill follows the Pi; the aft bulkhead stays tall enough for
 #     the SMA washer and the top half-lap.
+#     2026-12-30: lid button is a recessed PBS110D (circular seat, no washer);
+#     ICM posts drop to the insert-relief minimum; cabin BMP581 moves from
+#     the bay floor onto posts on the hood back wall, beside the OLED.
 #
 #  v4 (tray + hood):
 #   - base is a plate: stack pads, bay pedestals, and a short right bulkhead
@@ -146,7 +149,9 @@ SMA_ADAPTER_EXT = 18.0   # jack + right-angle adapter reach, +X off the GPS edge
 IMU_L, IMU_W   = 20.6, 17.8
 IMU_HOLE_SHORT_INSET, IMU_HOLE_LONG_INSET = 2.5, 5.0
 IMU_NUB_FAR_INSET = 5.0
-IMU_PED_H      = 12.0    # raised: ~12 mm of cable routing room under the board
+IMU_PED_H      = 6.48    # insert-relief minimum, same as PI_POST_H.
+                         # Was 12.0 mm for cable room under the board.
+                         # 601N1 underside is undocumented; confirm ≤6.48 mm.
 
 # SMA panel-mount bulkhead on the RIGHT (+X) wall, low, in line with the GPS jack
 SMA_D          = 6.5
@@ -178,14 +183,47 @@ OLED_CLR = 0.4                               # pocket vs ear outline
 OLED_STACK = 4.52                            # measured PCB + glass
 OLED_PCB_T = 1.6                             # assumed FR4; the ears are this thick
 OLED_POCKET_D = OLED_PCB_T - (OLED_STACK - LID_T)  # seats the ears; glass flush
-OLED_BTN_D = 7.2                             # tactile cap clearance
+OLED_BTN_D = 7.2                             # PBS110D panel hole (drawing Ø7.2)
 OLED_BTN_OFF_X = 8.0                         # PCB +X edge → button centre
+# Lid GPIO button: PBS110D / 7 mm panel-mount momentary. The existing Ø7.2
+# hole matches the MiniScience PBS110D drawing. Body is inserted from
+# inside; the nut is tightened from the outside. The 4 mm lid is thicker
+# than the documented 5 mm of M7×0.75 thread once the nut is on, and the
+# washer does not fit. Recess from the inside so 2.0 mm of lid remains
+# (2.0 land + ~2 mm nut engagement < 5 mm thread). Washer is omitted.
+# Eric measured the seating collar as a 9.24 mm circle. The recess is
+# Ø10.0 mm × 2.0 mm deep.
+OLED_BTN_THREAD_L = 5.0                      # PBS110D drawing, M7 thread length
+OLED_BTN_COLLAR_D = 9.24                     # measured collar diameter
+OLED_BTN_RECESS_DIA = 10.0                   # circular recess diameter
+OLED_BTN_LAND     = 2.0                      # lid left outside the recess
+OLED_BTN_RECESS_D = LID_T - OLED_BTN_LAND    # 2.0 mm circular pocket from inside
 OLED_FLANK_GAP = 18.0                        # PCB half-width → flanking exhaust centre
 # Ears are drilled for a #4 screw (3.30 mm). M2.5 matches the rest of the
 # case; Ø3.4 is clearance and the ear hole is the fit. Nut under the ear.
 OLED_BOLT_DX, OLED_BOLT_DY = 15.24, 15.875   # hole centres from the board centre
 OLED_BOLT_D = 3.4
 OLED_CSK_H = (CSK_D - OLED_BOLT_D) / 2.0     # 90° head on the OLED ear bolts
+
+# Cabin SparkFun BMP581 (Qwiic), measured on the pod board (BOARD_CALIPERS.md).
+# Master never modelled a plate mount; the printed hub carried the board in
+# the bay. It now sits on posts on the hood back wall, +X of the OLED, so it
+# stays on the display Qwiic chain. Component face looks into the bay.
+BMP_L, BMP_W     = 25.31, 25.18
+BMP_PCB_T        = 1.54
+BMP_COMP_H       = 3.08
+BMP_HOLE_U       = (2.55, 22.76)             # both holes on one edge
+BMP_HOLE_V       = 2.55
+BMP_NUB_V        = 22.63
+BMP_QWIIC_W      = 5.96
+BMP_QWIIC_H      = 3.06
+BMP_QWIIC_CABLE  = 8.0                       # plug + bend, same as pod Boost C4a
+BMP_POST_H       = 6.0                       # insert posts, GPS-pedestal height
+BMP_POST_D       = 6.0
+BMP_NUB_D        = 4.0
+# Board origin: +X of the OLED pocket, holes toward the floor, Qwiic on
+# the ±Z edges so the plugs do not eat the narrow X gap beside the OLED.
+BMP_X0_OFF       = 1.2                       # gap from OLED pocket to board
 
 # ----------------------------------------------------------------------------- DERIVED
 # The Z-stack, floor -> lid. PI_DECK_Z (Pi PCB top) is the master deck height.
@@ -218,6 +256,14 @@ lid_posts = [io(POST_OFF, POST_OFF), io(INT_X-POST_OFF, POST_OFF),
 # stack guards. The assembled stack drops straight in from the top, so the
 # posts only need HORIZONTAL clearance to the 85x56 outline (the HAT pokes
 # 0.25 past it in Y; the FPC bulge is on the left, away from the posts).
+assert IMU_PED_H >= INS_DEPTH + 2.0, "IMU posts too short for the heat-set insert"
+assert WALL + IMU_PED_H >= INS_DEPTH + SCREW_RELIEF_EXTRA + SCREW_RELIEF_FLOOR, \
+    "IMU post cannot take the insert, 4 mm screw relief, and 1 mm floor"
+assert OLED_BTN_LAND >= 1.6, "button recess leaves too little lid"
+assert OLED_BTN_LAND + 2.0 <= OLED_BTN_THREAD_L, \
+    "remaining lid plus a 2 mm nut exceeds the documented 5 mm thread"
+assert OLED_BTN_RECESS_DIA >= OLED_BTN_COLLAR_D, \
+    "circular recess is smaller than the measured button collar"
 assert PI_POST_H >= PI_UNDER_H, "Pi posts do not clear the underside components"
 assert PI_POST_H >= INS_DEPTH + 2.0, "Pi post too short for the heat-set insert"
 assert WALL + PI_POST_H >= INS_DEPTH + SCREW_RELIEF_EXTRA + SCREW_RELIEF_FLOOR, \
@@ -296,14 +342,17 @@ assert oled_cx + oled_pocket_x / 2.0 < OX - WALL - 2.0, "O2 OLED pocket hits rig
 assert oled_cy - oled_pocket_y / 2.0 > PIy0 + PI_W + 1.0, "O2 OLED pocket overlaps stack"
 assert oled_cy + oled_pocket_y / 2.0 < OY - WALL - 2.0, "O2 OLED pocket hits back wall"
 assert LID_T - OLED_POCKET_D >= 1.0, "O2 OLED pocket leaves <1 mm lid lip"
-assert oled_btn_x + OLED_BTN_D / 2.0 < OX - WALL - 1.0, "O4 OLED button overruns right wall"
+assert oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 < OX - WALL - 1.0, \
+    "O4 OLED button recess overruns right wall"
+assert oled_btn_x - OLED_BTN_RECESS_DIA / 2.0 > oled_cx + oled_pocket_x / 2.0 + 0.4, \
+    "O4 OLED button recess hits the OLED pocket"
 for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
            oled_cx + OLED_PCB_X / 2.0 + OLED_FLANK_GAP):
-    assert abs(sx - oled_btn_x) > OLED_BTN_D / 2.0 + SLOT_W / 2.0 + 2.0, \
+    assert abs(sx - oled_btn_x) > OLED_BTN_RECESS_DIA / 2.0 + SLOT_W / 2.0 + 2.0, \
         "O6 OLED flanking vent overlaps the button"
 for _px, _py in lid_posts:
     _d = ((_px - oled_btn_x) ** 2 + (_py - oled_btn_y) ** 2) ** 0.5
-    assert _d > BOSS_D / 2.0 + OLED_BTN_D / 2.0 + 2.0, \
+    assert _d > BOSS_D / 2.0 + OLED_BTN_RECESS_DIA / 2.0 + 2.0, \
         f"O4 OLED button fouls lid post at ({_px:.1f},{_py:.1f})"
     _d = ((_px - oled_cx) ** 2 + (_py - oled_cy) ** 2) ** 0.5
     assert _d > BOSS_D / 2.0 + max(oled_pocket_x, oled_pocket_y) / 2.0, \
@@ -361,7 +410,7 @@ assert SMA_BULK_TOP + 1.0 < OZ, "aft SMA bulkhead hits the lid"
 assert USBC_CZ - USBC_WIN_H/2 > WALL + 1.0, "USB-C window drops into the plate"
 assert (USBC_CZ - USBC_WIN_H/2 - 2.0) > WALL + LID_PAD_H + 0.4, \
     "USB-C pilaster hits the lid-screw pad"
-# OLED hangs 0.52 mm below the lid underside. IMU pedestals stay at 12 mm.
+# OLED hangs 0.52 mm below the lid underside. IMU pedestals are 6.48 mm.
 assert OZ - (OLED_STACK - LID_T) > WALL + IMU_PED_H + 8.0, \
     "OLED collides with the IMU bay"
 assert OZ - (OLED_STACK - LID_T) > WALL + GPS_PED_H + 8.0, \
@@ -375,6 +424,31 @@ cable_clips = [(GPSx0 + GPS_L + 11.0, SMA_Y,                'x'),
 assert SMA_Y - 3.5 > IMUy0 + IMU_W, "X cable clips would touch the IMU back edge"
 _gx = (GPSx0 + GPS_L + IMUx0)/2
 assert GPSx0 + GPS_L < _gx - 2.8 and _gx + 2.8 < IMUx0, "gap (Y) clip overruns GPS/IMU"
+
+# BMP581 on the hood back wall, +X of the OLED. Qwiic jacks face ±Z.
+BMP_WALL_Y = OY - WALL
+BMP_X0 = oled_cx + oled_pocket_x / 2.0 + BMP_X0_OFF
+BMP_Z0 = 16.0                                 # board bottom; Qwiic ±Z needs 8 mm bend
+bmp_holes = [(BMP_X0 + BMP_HOLE_V, BMP_Z0 + u) for u in BMP_HOLE_U]
+# After a 90° turn, measured u runs in Z and the hole edge (v) runs in X.
+bmp_nubs = [(BMP_X0 + BMP_NUB_V, BMP_Z0 + u) for u in BMP_HOLE_U]
+BMP_Z1 = BMP_Z0 + BMP_L
+BMP_X1 = BMP_X0 + BMP_W
+assert BMP_X0 >= oled_cx + oled_pocket_x / 2.0 + 1.0, "BMP581 hits the OLED pocket"
+assert BMP_X1 <= OX - WALL - 0.6, "BMP581 overruns the right wall"
+assert BMP_Z1 + BMP_QWIIC_CABLE <= OZ - 0.4, \
+    "BMP581 upper Qwiic bend hits the lid"
+assert BMP_Z0 > WALL + IMU_PED_H + 2.0, "BMP581 collides with the IMU when the hood closes"
+# GPS sits on the left of the bay; the BMP is +X of the OLED, so the lower
+# Qwiic can drop past the GPS deck without sharing XY.
+assert BMP_X0 >= GPSx0 + GPS_L + 2.0, "BMP581 overlaps the GPS in X"
+assert BMP_POST_H >= INS_DEPTH, "BMP581 post shorter than the insert pilot"
+# Rear corner boss sits at the back-right corner, low (top Z=15). The BMP
+# posts start at Z 18.55, so an X overlap with that boss is fine.
+_brx, _bry = lid_posts[3]
+_bmp_low_z = min(z for _, z in bmp_holes + bmp_nubs) - BMP_POST_D / 2.0
+assert BMP_X1 < _brx - BOSS_D / 2.0 - 0.4 or _bmp_low_z > WALL + LID_PAD_H + HOOD_BOSS_H + 0.5, \
+    "BMP581 hits the rear-right hood boss"
 
 # ----------------------------------------------------------------------------- BASE
 def boss(points, top_z, with_insert=True, d=BOSS_D):
@@ -459,6 +533,7 @@ def build_base():
     b = _u(b, boss(gps_holes, WALL + GPS_PED_H))
     b = _u(b, boss(imu_holes, WALL + IMU_PED_H))
     b = _u(b, boss(imu_nubs,  WALL + IMU_PED_H, with_insert=False, d=4.0))
+    # Cabin BMP581 is on the hood back wall, not the plate.
     # Local pads under the lid screws so the pan-head counterbore leaves plate.
     b = _u(b, boss(lid_posts, WALL + LID_PAD_H, with_insert=False, d=LID_PAD_D))
 
@@ -478,6 +553,33 @@ def build_base():
     return b
 
 # ----------------------------------------------------------------------------- HOOD (exported as the lid)
+def _bmp_wall_posts():
+    """Insert posts and nubs on the hood back wall. Printable with 45° ribs."""
+    y_tip = BMP_WALL_Y - BMP_POST_H
+    s = None
+    for x, z in bmp_holes:
+        post = cq.Workplane("XZ", origin=(0, BMP_WALL_Y, 0)).center(x, z) \
+                 .circle(BMP_POST_D / 2.0).extrude(BMP_POST_H)
+        s = _u(s, post)
+        # Rib toward the lid so the horizontal post is supported lid-down.
+        rib = (cq.Workplane("XZ", origin=(0, BMP_WALL_Y, 0))
+               .polyline([(x - 1.2, z), (x + 1.2, z), (x + 1.2, z + BMP_POST_H),
+                          (x - 1.2, z + BMP_POST_H)])
+               .close().extrude(BMP_POST_H))
+        s = _u(s, rib)
+    for x, z in bmp_nubs:
+        s = _u(s, cq.Workplane("XZ", origin=(0, BMP_WALL_Y, 0)).center(x, z)
+                 .circle(BMP_NUB_D / 2.0).extrude(BMP_POST_H))
+    s = s.cut(cq.Workplane("XZ", origin=(0, y_tip - 0.1, 0))
+              .pushPoints(bmp_holes).circle(INS_HOLE_D / 2.0)
+              .extrude(-(INS_DEPTH + 0.1)))
+    relief = min(INS_DEPTH + 2.0, BMP_POST_H + WALL - SCREW_RELIEF_FLOOR)
+    if relief > INS_DEPTH:
+        s = s.cut(cq.Workplane("XZ", origin=(0, y_tip - 0.1, 0))
+                  .pushPoints(bmp_holes).circle(SCREW_RELIEF_D / 2.0)
+                  .extrude(-(relief + 0.1)))
+    return s
+
 def _corner_bosses():
     """Short insert bosses, open at the bottom. The screw comes up from the plate."""
     s = None
@@ -554,6 +656,7 @@ def build_lid():
     lid = _u(lid, _right_side())
     lid = _u(lid, _wall_skirts())
     lid = _u(lid, _corner_bosses())
+    lid = _u(lid, _bmp_wall_posts())
     # Plate pads rise 2 mm into the corner walls. Pocket them so the hood
     # can sit down; the insert bosses start on the pad tops.
     lid = lid.cut(cq.Workplane("XY").workplane(offset=WALL - 0.1).pushPoints(lid_posts)
@@ -596,10 +699,16 @@ def build_lid():
                                  cq.Vector(0, 0, -1))
         lid = lid.cut(cq.Workplane("XY").newObject([cone]))
 
-    # Tactile button, +X of the PCB (toward the IMU).
+    # PBS110D, +X of the PCB. Through hole Ø7.2; circular seat from the
+    # inside so the measured 9.24 mm collar can sit in the lid.
     lid = lid.cut(cq.Workplane("XY").pushPoints([(oled_btn_x, oled_btn_y)])
                   .circle(OLED_BTN_D / 2.0)
                   .extrude(LID_T + 2).translate((0, 0, OZ - 0.5)))
+    recess_cut = (cq.Workplane("XY")
+                  .circle(OLED_BTN_RECESS_DIA / 2.0)
+                  .extrude(OLED_BTN_RECESS_D + 0.15)
+                  .translate((oled_btn_x, oled_btn_y, OZ - 0.15)))
+    lid = lid.cut(recess_cut)
 
     # flanking exhaust slots left/right of the OLED (bay still vents)
     for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
@@ -665,6 +774,7 @@ def write_lid_qc_png(path):
     for bx, by in oled_bolts:
         fill_circle(bx, by, CSK_D / 2, bolt)
         fill_circle(bx, by, OLED_BOLT_D / 2, cut)
+    fill_circle(oled_btn_x, oled_btn_y, OLED_BTN_RECESS_DIA / 2, recess)
     fill_circle(oled_btn_x, oled_btn_y, OLED_BTN_D / 2, btn)
     for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
                oled_cx + OLED_PCB_X / 2.0 + OLED_FLANK_GAP):
@@ -756,6 +866,16 @@ def audit(base, hood):
     need(hs, (oled_cx, oled_cy - oled_pocket_y / 2.0 - 1.5, z_mid), True,
          "O3 cable slot is still open")
     need(hs, (oled_btn_x, oled_btn_y, z_mid), False, "O4 button hole is closed")
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 - 0.4, oled_btn_y, OZ + 0.5),
+         False, "O4 button circular recess is missing")
+    need(hs, (oled_btn_x, oled_btn_y + OLED_BTN_RECESS_DIA / 2.0 - 0.4, OZ + 0.5),
+         False, "O4 button circular recess is missing in Y")
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 + 0.4, oled_btn_y, OZ + 0.5),
+         True, "O4 button recess is larger than Ø10.0")
+    need(hs, (oled_btn_x + OLED_BTN_RECESS_DIA / 2.0 - 0.4, oled_btn_y,
+              OZ + LID_T - 0.4), True, "O4 button recess broke through the lid")
+    need(hs, (oled_btn_x + OLED_BTN_D / 2.0 + 0.6, oled_btn_y, OZ + LID_T - 0.4),
+         True, "O4 button land beside the hole is missing")
     for sx in (oled_cx - OLED_PCB_X / 2.0 - OLED_FLANK_GAP,
                oled_cx + OLED_PCB_X / 2.0 + OLED_FLANK_GAP):
         need(hs, (sx, oled_cy, z_mid), False, "O6 flanking vent is closed")
@@ -770,6 +890,17 @@ def audit(base, hood):
     need(hs, (USBC_CX, WALL/2, USBC_CZ), False, "H2 Pi USB-C is closed")
     need(hs, (USBC_CX, WALL + 1.5, USBC_CZ), False, "H2 Pi USB-C pilaster is closed")
     # Front-left Pi post occupies this point. The USB-C pilaster must not.
+    ix, iy = imu_holes[0]
+    need(bs, (ix, iy, WALL + IMU_PED_H - 1.0), False, "IMU insert is closed")
+    need(bs, (ix + 2.2, iy, WALL + IMU_PED_H - 1.0), True, "IMU post is missing")
+    need(bs, (ix + 2.2, iy, WALL + IMU_PED_H + 0.6), False,
+         "IMU post is still at the old 12 mm height")
+    bx, bz = bmp_holes[0]
+    need(hs, (bx + 2.2, BMP_WALL_Y - 3.0, bz), True, "BMP581 wall post is missing")
+    need(hs, (bx, BMP_WALL_Y - BMP_POST_H + 1.0, bz), False,
+         "BMP581 wall insert is closed")
+    need(bs, (bx, BMP_WALL_Y - 8.0, WALL + 4.0), False,
+         "BMP581 post is still on the plate")
     need(bs, (pi_holes[0][0], pi_holes[0][1], PI_BOT_Z - 1.0), False,
          "H8 Pi post insert is closed")
     need(bs, (pi_holes[0][0] + 2.2, pi_holes[0][1], PI_BOT_Z - 1.0), True,
@@ -860,8 +991,8 @@ if __name__ == "__main__":
     asm.add(lid,  name="lid",  color=cq.Color(0.75,0.78,0.82))
     asm.save("case_assembly.step")
 
-    write_lid_qc_png("case_v5_short_posts_20261227.png")
-    write_base_qc_png("case_v5_base_posts_20261227.png")
+    write_lid_qc_png("case_v5_hub_revisions_20261230.png")
+    write_base_qc_png("case_v5_imu_posts_20261230.png")
 
     print(f"Outer footprint : {OX:.1f} x {OY:.1f} x {OZ+LID_T:.1f} mm (flat lid, no visor)")
     print(f"Bulkhead Y {BULK_FRONT:.1f}..{BULK_BACK:.1f}, sill Z {PI_BOT_Z:.1f}, "
@@ -874,7 +1005,12 @@ if __name__ == "__main__":
           f"({USBC_CX:.1f},{USBC_CZ:.1f})")
     print(f"OLED window {oled_win_x:.2f}x{oled_win_y:.2f} @ ({oled_cx:.1f},{oled_cy:.1f}); "
           f"pocket {oled_pocket_x:.2f}x{oled_pocket_y:.2f} deep {OLED_POCKET_D:.2f}; "
-          f"button Ø{OLED_BTN_D:.1f} @ ({oled_btn_x:.1f},{oled_btn_y:.1f})")
+          f"button Ø{OLED_BTN_D:.1f} recess Ø{OLED_BTN_RECESS_DIA:.1f} x "
+          f"{OLED_BTN_RECESS_D:.1f} land {OLED_BTN_LAND:.1f} @ "
+          f"({oled_btn_x:.1f},{oled_btn_y:.1f})")
+    print(f"IMU posts Ø{BOSS_D:.1f} x {IMU_PED_H:.2f} (was 12.00)")
+    print(f"BMP581 lid-wall posts Ø{BMP_POST_D:.1f} x {BMP_POST_H:.1f} at "
+          f"X {BMP_X0:.1f}..{BMP_X1:.1f}, Z {BMP_Z0:.1f}..{BMP_Z1:.1f}")
     print(f"OLED ear bolts: 4× M2.5×8 countersunk, Ø{OLED_BOLT_D:.1f}, "
           f"nut under the ear (FR4 assumed {OLED_PCB_T:.1f} mm)")
     print(f"Pi posts Ø{BOSS_D:.1f} x {PI_POST_H:.2f} with insert pilot "
