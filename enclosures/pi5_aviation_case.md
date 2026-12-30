@@ -17,9 +17,9 @@ port. One script generates `case_base.{step,stl}`, `case_lid.{step,stl}`
   (Pi posts, bay pedestals, BMP581 lid-wall posts, and four hood corner
   bosses). The hood is four **M2.5×8 pan-head** screws up through
   counterbored holes in the plate into those bosses.
-- **2026-12-30 revisions** after the printed v5 case: recessed hex seat
-  for the lid button, ICM posts 12.00 → 6.48 mm, BMP581 moved onto the
-  hood back wall. Validate with `validate_case.py`.
+- **2026-12-30 revisions** after the printed v5 case: recessed circular
+  seat for the lid button, ICM posts 12.00 → 6.48 mm, BMP581 moved onto
+  the hood back wall. Validate with `validate_case.py`.
 - Outer envelope: **97.0 × 113.1 × 54.6 mm** to the flat lid top.
   The 18 mm posts were 66.1 mm; lowering them to 6.48 mm saved **11.5 mm**.
   v4 was 76.2 mm.
@@ -47,23 +47,23 @@ port. One script generates `case_base.{step,stl}`, `case_lid.{step,stl}`
 | O1 | Through opening 35.54 × 25.13 mm, centered: measured glass 34.54 × 24.13 mm plus 1 mm in X and in Y. 34.54 mm is case X (datasheet panel 34.5); 24.13 mm is case Y (panel 23.0). The opening stays inside the PCB outline. Countersinks stay ≥0.5 mm off the opening |
 | O2 | Underside pocket for the ear outline 35.56 × 36.83 mm + 0.4 mm. Depth seats an assumed 1.6 mm FR4 so the measured 4.52 mm stack is flush with the lid top (pocket 1.08 mm; the board hangs 0.52 mm below the underside) |
 | O3 | No outside Qwiic opening. The jacks are on the back of the board and face the GPS bay; plug a long cable from inside before the hood goes on |
-| O4 | PBS110D hole Ø7.2 mm, +X of the PCB (toward the IMU). Inside hex recess AF 10.1 mm × 2.0 mm deep; 2.0 mm of lid remains so the nut can bite without the washer. Clear of lid posts and flank vents |
+| O4 | PBS110D hole Ø7.2 mm, +X of the PCB (toward the IMU). Inside circular recess Ø10.0 mm × 2.0 mm deep; 2.0 mm of lid remains so the nut can bite without the washer. Clear of lid posts and flank vents |
 | O5 | Window must not overlap cooler intake grille (`INTAKE_R`) |
 | O6 | Keep flanking 3×22 mm exhaust slots left/right of the bezel |
 | O7 | Outer lid face is flat. No visor around the window, so that face sits on the bed when the hood is printed lid-down |
 | O8 | Four M2.5×8 countersunk bolts through the ears (centres ±15.24 X, ±15.875 Y), Ø3.4, nut under the ear. The ear hole is a #4 clearance (3.30 mm); the board locates the screw |
 
-Wiring: Qwiic joins Pi I²C-1 (IMU 3.3 V / GND / SDA / SCL until the HAT has a jack), not the NEO-M9N DDC jack. Cut the OLED I²C pull-up jumper. The OLED cable and the BMP581 share that chain; the BMP581 sits on the hood back wall beside the display so the plugs and cable bends stay in the bay. Button is GPIO4 / pin 7 to GND pin 9 (active-low). Body enters from inside the hex seat; nut tightens from the outside; washer omitted.
+Wiring: Qwiic joins Pi I²C-1 (IMU 3.3 V / GND / SDA / SCL until the HAT has a jack), not the NEO-M9N DDC jack. Cut the OLED I²C pull-up jumper. The OLED cable and the BMP581 share that chain; the BMP581 sits on the hood back wall beside the display so the plugs and cable bends stay in the bay. Button is GPIO4 / pin 7 to GND pin 9 (active-low). Body enters from inside the circular seat; nut tightens from the outside; washer omitted.
 
 ## Button, IMU posts, BMP581 (2026-12-30)
 
 | Change | Before | After |
 |---|---|---|
-| Lid button | Ø7.2 mm through hole in the 4.0 mm lid; no recess | Same Ø7.2 hole, plus an inside hex pocket AF 10.1 mm × 2.0 mm. Remaining land 2.0 mm. Washer omitted |
+| Lid button | Ø7.2 mm through hole in the 4.0 mm lid; no recess | Same Ø7.2 hole, plus an inside circular pocket Ø10.0 mm × 2.0 mm. Remaining land 2.0 mm. Washer omitted |
 | ICM posts | Ø6.0 × 12.00 mm (nubs Ø4.0 × 12.00) | Ø6.0 × 6.48 mm (nubs Ø4.0 × 6.48). Insert-relief minimum, same as the Pi posts |
 | BMP581 | No plate posts in the master CAD; board lived in the bay | Two Ø6.0 × 6.0 mm insert posts and two Ø4.0 nubs on the hood back wall, X 67.9..93.1, Z 16.0..41.3. 8 mm Qwiic bend room above and below |
 
-PBS110D drawing (MiniScience, matches the existing Ø7.2 hole): M7×0.75, thread length 5 mm, body Ø9.5, nut 9.8 mm AF, cap Ø6. Hex AF of the seating collar is **not** on that drawing. The 10.1 mm recess assumes a Ø9.5 collar plus 0.3 mm per side. **Eric should confirm** collar across-flats, usable thread length, and nut thickness.
+PBS110D drawing (MiniScience, matches the existing Ø7.2 hole): M7×0.75, thread length 5 mm, nut 9.8 mm AF, cap Ø6. Eric measured the seating collar as a **9.24 mm circle**. The recess is Ø10.0 mm so that collar can sit in the lid.
 
 IMU underside clearance on the 601N1 is undocumented. 6.48 mm matches the insert-relief minimum. **Confirm** nothing on the IMU underside needs more than 6.48 mm.
 
@@ -145,7 +145,7 @@ stays flat for Dual-Lock.
 | Pi/IO | `PI_*`, `ETH_FROM_PI`, `USB2_BACK_FROM_PI`, `IO_WIN_H` | port sill at `PI_BOT_Z`; aft bulkhead stays at `SMA_BULK_TOP` for the washer |
 | Bay | `GPS_*`, `IMU_*`, `SMA_*`, cable clips (`INSTALL_CLIPS=False`) | IMU posts 6.48 mm; **designed to be deletable wholesale** if a custom GPS/IMU HAT happens later |
 | BMP581 | `BMP_*` | posts on the hood back wall, +X of the OLED; not on the plate |
-| Button | `OLED_BTN_*` | Ø7.2 hole, hex recess AF 10.1 × 2.0, land 2.0 |
+| Button | `OLED_BTN_*` | Ø7.2 hole, circular recess Ø10.0 × 2.0, land 2.0 |
 | Vents | `INTAKE_*` (lid grille over cooler), `SLOT_W` + `vent_ys` | left-wall slots at cooler level, two groups flanking the FPC keep-out |
 
 ## Guard asserts
@@ -164,7 +164,7 @@ land, BMP581 Qwiic bend room. After the solids build, `audit`
 checks H1–H8 (plate has no left wall, Pi USB-C is open, former X1200
 openings stay closed, sill and SMA, port mouth, Pi posts, corner screw,
 counterbore and insert, lip tongues, no volumetric clash), the OLED IDs,
-the button hex recess, the shortened IMU posts, and the BMP581 lid-wall
+the button circular recess, the shortened IMU posts, and the BMP581 lid-wall
 posts. `validate_case.py` rebuilds the solids, reruns that audit, and
 checks the exported STL envelopes against the M5C.
 
@@ -216,9 +216,8 @@ the hood and is solid except for the cooler exhaust slots.
 - Confirm the SMA washer still lands on the aft bulkhead, which is now
   taller than the port sill.
 - OLED pocket still assumes 1.6 mm FR4.
-- Seat the PBS110D in the hex recess from inside, omit the washer, and
-  tighten the nut from the outside. Confirm the collar AF, 5 mm thread,
-  and nut thickness.
+- Seat the PBS110D in the Ø10.0 mm recess from inside, omit the washer,
+  and tighten the nut from the outside.
 - Confirm the IMU still clears 6.48 mm posts on the underside.
 - Heat-set the two BMP581 inserts from inside the hood. Plug Qwiic with
   the hood off, then close. Confirm the board clears the GPS/IMU and the
